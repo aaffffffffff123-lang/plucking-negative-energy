@@ -52,6 +52,11 @@ canvas{display:block;position:fixed;inset:0;width:100%;height:100%;touch-action:
 #tools button.locked.afford::after{content:'';position:absolute;inset:-3px;border-radius:19px;border:2.5px solid #f0b35a;animation:afford 1.4s ease-out infinite;pointer-events:none}
 @keyframes afford{0%{opacity:.9;transform:scale(.96)}100%{opacity:0;transform:scale(1.12)}}
 #tools button.justbought{animation:bought .6s ease-out}
+/* 돈뭉치: 면도칼까지 다 사면 맨 끝에 나타나는 소모품 칸 */
+#tools button[data-tool="money"]{display:none}
+#tools.has-money button[data-tool="money"]{display:flex}
+#tools button[data-tool="money"] .lock{display:none!important}
+@media (max-width:470px){#tools.has-money button{width:calc((100vw - 54px) / 7);max-width:55px}#tools.has-money button svg{width:27px;height:27px}#tools.has-money button .price{font-size:10px}}
 @keyframes bought{0%{transform:scale(1)}35%{transform:scale(1.16)}100%{transform:scale(1)}}
 body.tools-on #hint{bottom:calc(106px + env(safe-area-inset-bottom))}
 /* 도구가 여섯 개라 좁은 화면에서는 단추를 줄인다 */
@@ -146,6 +151,7 @@ body.tools-on #hint{bottom:calc(106px + env(safe-area-inset-bottom))}
 <button data-tool="glove" aria-label="목장갑"><svg viewBox="0 0 40 40"><defs><linearGradient id="gk" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#e6e2d8"/></linearGradient></defs><path d="M12.2 31.5 L11.4 22.6 C9.6 21.4 7.2 19.4 6.1 17.6 C5.3 16.2 6.6 14.9 8 15.7 L11.6 18.4 L11.5 9.6 C11.5 7.9 14.2 7.9 14.2 9.6 L14.6 15.8 L15.1 6.4 C15.2 4.6 18 4.6 18 6.4 L18.3 15.6 L19.6 6.9 C19.9 5.2 22.6 5.5 22.4 7.3 L21.9 16.2 L24.3 9.3 C24.9 7.7 27.4 8.4 26.9 10.1 L24.9 19.6 C24.5 24 23.6 27.2 22.2 31.5 Z" fill="url(#gk)" stroke="#8f857d" stroke-width="1.05" stroke-linejoin="round"/><path d="M11.5 9.6 C11.5 7.9 14.2 7.9 14.2 9.6 L14.3 11.6 L11.5 11.6 Z M15.1 6.4 C15.2 4.6 18 4.6 18 6.4 L18.1 8.6 L15 8.6 Z M19.6 6.9 C19.9 5.2 22.6 5.5 22.4 7.3 L22.3 9.3 L19.3 8.9 Z M24.3 9.3 C24.9 7.7 27.4 8.4 26.9 10.1 L26.5 12 L23.6 11.3 Z M6.1 17.6 C5.3 16.2 6.6 14.9 8 15.7 L9.4 16.8 L7.6 19.1 Z" fill="#d8392f"/><rect x="11.6" y="30.6" width="10.9" height="5.6" rx="1.6" fill="#efede6" stroke="#8f857d" stroke-width="1"/><path d="M11.8 35 H22.3" stroke="#f0c330" stroke-width="1.6"/></svg><span class="name">목장갑</span><span class="price"></span><svg class="lock" viewBox="0 0 16 16"><rect x="3" y="7" width="10" height="7.5" rx="2" fill="#b9a79f"/><path d="M5.2 7V5.4a2.8 2.8 0 0 1 5.6 0V7" fill="none" stroke="#b9a79f" stroke-width="1.8"/></svg></button>
 <button data-tool="rake" aria-label="갈퀴"><svg viewBox="0 0 40 40"><defs><linearGradient id="rk" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f6dba0"/><stop offset="1" stop-color="#c8994c"/></linearGradient></defs><path d="M36.2 2.6 L22.6 16.4" stroke="#8f6a2e" stroke-width="4.6" stroke-linecap="round"/><path d="M36.2 2.6 L22.6 16.4" stroke="url(#rk)" stroke-width="3" stroke-linecap="round"/><path d="M31.7 6.1 l1.9 1.8 M27.4 10.5 l1.9 1.8" stroke="#8f6a2e" stroke-width="1.1" stroke-linecap="round"/><g fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M21.03 20.8 L20.23 36.17 Q19.96 37.46 18.2 36.67" stroke="#9a7135" stroke-width="2.3"/><path d="M20.44 20.71 L16.79 35.67 Q16.29 36.89 14.71 35.78" stroke="#9a7135" stroke-width="2.3"/><path d="M19.88 20.51 L13.51 34.53 Q12.79 35.64 11.44 34.25" stroke="#9a7135" stroke-width="2.3"/><path d="M19.36 20.22 L10.49 32.81 Q9.58 33.76 8.51 32.15" stroke="#9a7135" stroke-width="2.3"/><path d="M18.9 19.83 L7.85 30.55 Q6.78 31.32 6.03 29.54" stroke="#9a7135" stroke-width="2.3"/><path d="M18.53 19.36 L5.68 27.85 Q4.48 28.4 4.07 26.51" stroke="#9a7135" stroke-width="2.3"/><path d="M18.25 18.84 L4.04 24.78 Q2.77 25.1 2.72 23.17" stroke="#9a7135" stroke-width="2.3"/><path d="M18.07 18.27 L3.01 21.47 Q1.69 21.54 2 19.64" stroke="#9a7135" stroke-width="2.3"/><path d="M21.03 20.8 L20.23 36.17 Q19.96 37.46 18.2 36.67" stroke="#e9c57c" stroke-width="1.15"/><path d="M20.44 20.71 L16.79 35.67 Q16.29 36.89 14.71 35.78" stroke="#e9c57c" stroke-width="1.15"/><path d="M19.88 20.51 L13.51 34.53 Q12.79 35.64 11.44 34.25" stroke="#e9c57c" stroke-width="1.15"/><path d="M19.36 20.22 L10.49 32.81 Q9.58 33.76 8.51 32.15" stroke="#e9c57c" stroke-width="1.15"/><path d="M18.9 19.83 L7.85 30.55 Q6.78 31.32 6.03 29.54" stroke="#e9c57c" stroke-width="1.15"/><path d="M18.53 19.36 L5.68 27.85 Q4.48 28.4 4.07 26.51" stroke="#e9c57c" stroke-width="1.15"/><path d="M18.25 18.84 L4.04 24.78 Q2.77 25.1 2.72 23.17" stroke="#e9c57c" stroke-width="1.15"/><path d="M18.07 18.27 L3.01 21.47 Q1.69 21.54 2 19.64" stroke="#e9c57c" stroke-width="1.15"/><path d="M19.64 28.69 A11.2 11.2 0 0 1 10.49 20.87" stroke="#5b4130" stroke-width="1.5"/></g><circle cx="21.2" cy="17.6" r="3.1" fill="#5b4130"/><circle cx="20.4" cy="16.700000000000003" r="1" fill="#8a6a50"/></svg><span class="name">갈퀴</span><span class="price"></span><svg class="lock" viewBox="0 0 16 16"><rect x="3" y="7" width="10" height="7.5" rx="2" fill="#b9a79f"/><path d="M5.2 7V5.4a2.8 2.8 0 0 1 5.6 0V7" fill="none" stroke="#b9a79f" stroke-width="1.8"/></svg></button>
 <button data-tool="razor" aria-label="면도칼"><svg viewBox="0 0 40 40"><defs><linearGradient id="rzb" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset=".45" stop-color="#d5dbe1"/><stop offset="1" stop-color="#8e98a3"/></linearGradient><linearGradient id="rzh" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#5a4444"/><stop offset="1" stop-color="#241a1a"/></linearGradient></defs><path d="M26.2 11.6 L37.4 31.2 Q38.2 34.4 35.2 34.2 L24.2 15.2 Z" fill="url(#rzh)" stroke="#1d1414" stroke-width=".9" stroke-linejoin="round"/><path d="M27.4 13.4 L36.2 29.6" stroke="#8c7373" stroke-width=".9" stroke-linecap="round" opacity=".8"/><path d="M27.6 9.4 L8 11.2 C4.6 11.6 3.4 14.2 4.2 16.8 C4.8 18.8 6.4 19.9 8.6 19.6 L26.4 16.6 L28.8 13.6 Z" fill="url(#rzb)" stroke="#6f7a85" stroke-width=".95" stroke-linejoin="round"/><path d="M7.4 18.2 L25.6 15.4" stroke="#ffffff" stroke-width="1.1" stroke-linecap="round"/><path d="M8.6 14.2 L25 12.6" stroke="#9aa5b0" stroke-width="1.6" stroke-linecap="round" opacity=".55"/><circle cx="27.2" cy="12.8" r="1.7" fill="#eef1f4" stroke="#6f7a85" stroke-width=".8"/></svg><span class="name">면도칼</span><span class="price"></span><svg class="lock" viewBox="0 0 16 16"><rect x="3" y="7" width="10" height="7.5" rx="2" fill="#b9a79f"/><path d="M5.2 7V5.4a2.8 2.8 0 0 1 5.6 0V7" fill="none" stroke="#b9a79f" stroke-width="1.8"/></svg></button>
+<button data-tool="money" aria-label="돈뭉치"><svg viewBox="0 0 40 40"><defs><linearGradient id="mny" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffe9a8"/><stop offset="1" stop-color="#f0bf52"/></linearGradient></defs><path d="M6 25.5 L31 21.5 L34 26 L9 30 Z" fill="#e9dcc0" stroke="#b49a6a" stroke-width="1"/><path d="M6 25.5 L9 30 L9 27.8 L6 23.3 Z" fill="#d8c8a6"/><path d="M6 21.5 L31 17.5 L34 22 L9 26 Z" fill="#efe3c6" stroke="#b49a6a" stroke-width="1"/><path d="M6 15.5 L31 11.5 L34 16 L9 20 Z" fill="url(#mny)" stroke="#b0812c" stroke-width="1.1"/><path d="M6 15.5 L9 20 L9 26 L6 21.5 Z" fill="#e4d4b0" stroke="#b49a6a" stroke-width=".8"/><path d="M9 20 L34 16 L34 22 L9 26 Z" fill="#f3e9d2" stroke="#b49a6a" stroke-width=".8"/><path d="M9 21.3 L34 17.3 M9 22.6 L34 18.6 M9 23.9 L34 19.9" stroke="#cdb88e" stroke-width=".6"/><path d="M17.5 13.4 L21.5 12.8 L24.6 17.4 L24.6 23.6 L20.6 24.3 L17.5 19.6 Z" fill="#fbfbf7" stroke="#9f8a62" stroke-width=".8"/><ellipse cx="13.5" cy="17.2" rx="2.6" ry="1.5" fill="none" stroke="#c48a2a" stroke-width=".9"/><ellipse cx="28.3" cy="14.8" rx="2.2" ry="1.3" fill="none" stroke="#c48a2a" stroke-width=".9"/></svg><span class="name">돈뭉치</span><span class="price"></span></button>
 </div>
 <div id="view" role="button" aria-label="돌려 보기"><svg viewBox="0 0 48 48"><defs><radialGradient id="vh" cx="40%" cy="35%" r="70%"><stop offset="0" stop-color="#fff0e6"/><stop offset=".6" stop-color="#ffcfb8"/><stop offset="1" stop-color="#efab90"/></radialGradient></defs><g fill="none" stroke="#e2876f" stroke-width="2.4" stroke-linecap="round"><path d="M4.6 26 A19.4 6.4 0 0 1 43.4 26" opacity=".45"/><path d="M24 5 A6.6 19 0 0 0 24 43" opacity=".45"/></g><g class="head"><circle cx="24" cy="24" r="10.4" fill="url(#vh)" stroke="#d98e74" stroke-width="1"/><path d="M13.8 22.2 C14.2 14.2 33.8 14.2 34.2 22.2 C30.4 19.6 17.6 19.6 13.8 22.2 Z" fill="#6b5850"/><circle cx="20.2" cy="25.6" r="1.2" fill="#5e4656"/><circle cx="27.8" cy="25.6" r="1.2" fill="#5e4656"/><path d="M21.6 29.4 q2.4 1.6 4.8 0" stroke="#b05d69" stroke-width="1.3" fill="none" stroke-linecap="round"/></g><g fill="none" stroke="#e2876f" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M43.4 26 A19.4 6.4 0 0 1 8.2 30.2"/><path d="M11.6 27.6 L7.6 30.4 L12.4 32.2"/><path d="M24 43 A6.6 19 0 0 0 28.6 9.2"/><path d="M25.4 11.6 L29 8.6 L31.4 12.8"/></g></svg></div>
 <button id="reload" type="button">다시 열기</button>
@@ -6038,6 +6044,9 @@ function makeEyeMaterial(i, side = 0) {
       uVoid: {
         value: 0,
       },
+      uSpark: {
+        value: 0,
+      },
       // 사람마다, 눈마다 다른 점박이 무늬가 나오게 하는 값
       uSeed: {
         value: Math.floor(Math.random() * 40) + side * 53.0 + 0.5,
@@ -6062,7 +6071,7 @@ vEye = position;`,
           .replace(
             "#include <common>",
             `#include <common>
-        varying vec3 vEye; uniform float uIrisR; uniform float uPupilR; uniform vec3 uIrisIn; uniform vec3 uIrisOut; uniform float uBlood; uniform float uVoid; uniform float uSeed;
+        varying vec3 vEye; uniform float uIrisR; uniform float uPupilR; uniform vec3 uIrisIn; uniform vec3 uIrisOut; uniform float uBlood; uniform float uVoid; uniform float uSeed; uniform float uSpark;
         ${GLSL_NOISE}`,
           )
           .replace(
@@ -6115,10 +6124,24 @@ vEye = position;`,
           deadEye = mix(deadEye, vec3(0.012), spots);
           ecol = mix(ecol, deadEye, smoothstep(0.0, 0.9, uVoid));
         }
+        // 돈뭉치를 받은 눈: 홍채 위에 또렷한 빛 두 점
+        float eyeSparkV = 0.0;
+        if (uSpark > 0.001 && ed.z > 0.0) {
+          vec2 sq = ed.xy / sin(uIrisR);
+          float s1 = 1.0 - smoothstep(0.17, 0.23, length(sq - vec2(-0.30, 0.34)));
+          float s2 = 1.0 - smoothstep(0.07, 0.11, length(sq - vec2(0.33, -0.26)));
+          eyeSparkV = clamp(s1 + 0.85 * s2, 0.0, 1.0) * uSpark;
+          ecol = mix(ecol, vec3(1.0), eyeSparkV);
+        }
         diffuseColor.rgb = ecol;`,
+          )
+          .replace(
+            "#include <emissivemap_fragment>",
+            `#include <emissivemap_fragment>
+        totalEmissiveRadiance += vec3(0.9) * eyeSparkV;`,
           )));
     }),
-    (t.customProgramCacheKey = () => "eye-v7"),
+    (t.customProgramCacheKey = () => "eye-v8"),
     t
   );
 }
@@ -7279,6 +7302,7 @@ var Head = class {
       let l = this.eyeMat.userData.u;
       ((l.uBlood.value = t.blood),
         (l.uVoid.value = t.void || 0),
+        (l.uSpark.value = t.spark || 0),
         (l.uIrisR.value = 0.43 + 0.0 * (t.void || 0)),
         (l.uPupilR.value = 0.17 * t.pupil),
         (this.eyeMat.clearcoat = lerp(0, 1, t.shine)),
@@ -7288,7 +7312,7 @@ var Head = class {
       {
         let m2 = this.eyeMat2,
           l2 = m2.userData.u;
-        for (let k of ["uBlood", "uVoid", "uIrisR", "uPupilR"]) l2[k].value = l[k].value;
+        for (let k of ["uBlood", "uVoid", "uIrisR", "uPupilR", "uSpark"]) l2[k].value = l[k].value;
         ((m2.clearcoat = this.eyeMat.clearcoat),
           (m2.specularIntensity = this.eyeMat.specularIntensity),
           (m2.roughness = this.eyeMat.roughness),
@@ -7728,7 +7752,7 @@ function strandMesh(i, t, e) {
     o.setAttribute("aRoot", new BufferAttribute(h, 3)),
     o.setIndex(l_(1, s)));
   let d = new Mesh(o, e);
-  return ((d.frustumCulled = !1), (d.userData.seg = s), (d.userData.r0 = i.r0), updateStrandMesh(d, n.P), d);
+  return ((d.frustumCulled = !1), (d.userData.seg = s), (d.userData.r0 = n.deep ? i.r0 * DEEP_R : i.r0), updateStrandMesh(d, n.P), d);
 }
 function updateStrandMesh(i, t) {
   let e = i.geometry;
@@ -7811,10 +7835,27 @@ var Hair = class {
     let r = this.geo.attributes.position;
     (r.addUpdateRange(s, this.vps * 3), (r.needsUpdate = !0));
   }
+  // 대물 가닥은 굵게 그린다
+  rOf(e) {
+    return e.deep ? this.r0 * DEEP_R : this.r0;
+  }
+  // 대물 가닥: 굵기와 색(더 진하게)을 버퍼에 바로 반영한다
+  markDeep(list) {
+    let p = this.geo.attributes.position,
+      q = this.geo.attributes.normal,
+      c = this.geo.attributes.color;
+    for (let t of list) {
+      let e = this.strands[t],
+        b = t * this.vps;
+      c0(e.P, this.seg, this.rOf(e), p.array, q.array, b);
+      for (let k = b * 3; k < (b + this.vps) * 3; k++) c.array[k] *= 0.32;
+    }
+    for (let r of [p, q, c]) (r.clearUpdateRanges(), (r.needsUpdate = !0));
+  }
   show(t) {
     let e = this.strands[t],
       n = t * this.vps;
-    c0(e.P, this.seg, this.r0, this.geo.attributes.position.array, this.geo.attributes.normal.array, n);
+    c0(e.P, this.seg, this.rOf(e), this.geo.attributes.position.array, this.geo.attributes.normal.array, n);
     for (let s of ["position", "normal"]) {
       let r = this.geo.attributes[s];
       (r.addUpdateRange(n * 3, this.vps * 3), (r.needsUpdate = !0));
@@ -7834,7 +7875,7 @@ var Hair = class {
   showMany(list) {
     let p = this.geo.attributes.position,
       q = this.geo.attributes.normal;
-    for (let t of list) c0(this.strands[t].P, this.seg, this.r0, p.array, q.array, t * this.vps);
+    for (let t of list) c0(this.strands[t].P, this.seg, this.rOf(this.strands[t]), p.array, q.array, t * this.vps);
     for (let r of [p, q]) (r.clearUpdateRanges(), (r.needsUpdate = !0));
   }
   dispose() {
@@ -9377,6 +9418,9 @@ var NORMAL_GAIT = {
         m = 1 - g,
         y = smoothstep(0.14, 0.86, a);
       this.updateMood(t, e);
+      // 돈뭉치를 받으면: 울음이 바로 멎고 눈가까지 같이 웃는다
+      let hp = (t.happy = damp(t.happy || 0, t.happyT || 0, 10, e));
+      hp > 0.001 && ((o.mood = lerp(o.mood, 0.85, hp)), (o.sobA *= 1 - hp), (o.sniffK *= 1 - hp), (o.pain *= 1 - hp));
       let v = clamp(-o.mood) * d,
         _ = clamp(o.mood) * d;
       o.kick && ((o.kick = 0), v > 0.3 && (o.sobA = Math.max(o.sobA, 0.6 + 0.3 * v)));
@@ -9407,6 +9451,17 @@ var NORMAL_GAIT = {
         (A.void = h ? 1 : smoothstep(0.42, 0.6, c)),
         (A.pupil = lerp(1, 0.58, _) + u * 0.35 - h * 0.05),
         (A.dent = t.dent * (1 - smoothstep(0.3, 0.7, c))));
+      hp > 0.001 &&
+        ((A.dark *= 1 - hp),
+        (A.puffy *= 1 - hp),
+        (A.blem *= 1 - 0.7 * hp),
+        (A.blood *= 1 - hp),
+        (A.pale *= 1 - hp),
+        (A.flush = lerp(A.flush, 0.42, hp)),
+        (A.shine = lerp(A.shine, 1, hp)),
+        (A.void = lerp(A.void, 0, hp)),
+        (A.pupil = lerp(A.pupil, 1.1, hp)));
+      A.spark = hp;
       let P = smoothstep(0.55, 0.15, C) * (1 - M),
         F = 0.78 * b + (0.03 + 0.16 * P) * v + 1.14 * _,
         k = 0.32 * b + (1.2 + 0.12 * M - 0.4 * P) * v + 0.4 * _,
@@ -9427,7 +9482,7 @@ var NORMAL_GAIT = {
         gt = [_, _];
       gt[g] *= 0.95;
       // 웃음이 커질수록 반달눈: 윗눈꺼풀을 조금 내리고, 아래 눈꺼풀이 그 곡선을 따라 올라와 양 끝이 닫힌다
-      let cr = smoothstep(0.12, 0.8, _),
+      let cr = smoothstep(0.12, 0.8, _) * (1 - 0.62 * hp),
         CR = [cr, cr];
       for (let j = 0; j < 2; j++)
         ((Tt[j] = lerp(Tt[j], 1, cr)), (gt[j] *= 1 + 0.18 * cr), (at[j] += 0.3 * cr));
@@ -9608,7 +9663,7 @@ var NORMAL_GAIT = {
         (s.drool = lerp(s.drool, u * (0.35 + 0.65 * smoothstep(0.3, 1, l)), f * 0.5)),
         (s.tongue = lerp(s.tongue, u * 0.35, f)),
         (s.tear = v),
-        (s.tearDry = c > 0.3 || h ? 2.5 : _ > 0.5 ? 0.09 : 0.045),
+        (s.tearDry = c > 0.3 || h || hp > 0.4 ? 2.5 : _ > 0.5 ? 0.09 : 0.045),
         (s.snot =
           v * (1 - smoothstep(0.12, 0.5, a)) * (1 - 0.85 * smoothstep(0.55, 0.95, o.sniffK)) * (1 - h)));
       let ie = [s.lidUp[0] * (1 - ft), s.lidUp[1] * (1 - ft)];
@@ -10681,7 +10736,7 @@ var Sound = class {
     let s = this.ctx,
       r = s.currentTime + 0.005,
       o = this._out(e, n),
-      a = () => 0.9 + Math.random() * 0.2;
+      a = () => (0.9 + Math.random() * 0.2) * (this.pitch || 1);
     switch (t) {
       case "tick":
         (this._noise(o, r, 0.012, "bandpass", 6500 * a(), 1.6, 0.09),
@@ -10695,6 +10750,23 @@ var Sound = class {
       case "popBig":
         (this._noise(o, r, 0.03, "bandpass", 1900 * a(), 1, 0.13),
           this._tone(o, r, 0.06, "sine", 170 * a(), 70, 0.06));
+        break;
+      // 천천히 깔끔하게 뽑혔을 때: 맑고 짧은 '뽁'
+      case "pok":
+        (this._noise(o, r, 0.014, "bandpass", 3400 * a(), 1.8, 0.1),
+          this._tone(o, r, 0.05, "sine", 640 * a(), 300, 0.05),
+          this._tone(o, r + 0.003, 0.022, "triangle", 2100 * a(), 1700, 0.01));
+        break;
+      // 대물 뿌리가 빠지는 순간: 낮고 묵직한 '뿍'
+      case "deepPop":
+        (this._noise(o, r, 0.05, "bandpass", 1300 * a(), 0.9, 0.13),
+          this._tone(o, r, 0.16, "sine", 115 * a(), 48, 0.07),
+          this._noise(o, r + 0.03, 0.16, "lowpass", 900, 0.7, 0.035));
+        break;
+      // 너무 세게 당겨 중간에 끊겼을 때: 마른 '틱'
+      case "snapDry":
+        (this._noise(o, r, 0.009, "highpass", 5200, 1, 0.07),
+          this._tone(o, r, 0.012, "triangle", 2600 * a(), 2200, 0.006));
         break;
       case "rip": {
         (this._noise(o, r, 0.34, "bandpass", 900 * a(), 0.9, 0.09, 0.01, 3600),
@@ -10962,8 +11034,8 @@ var Sound = class {
     for (let c = 0; c < t; c++) {
       let h = o + (c === 0 ? 0 : Math.random() * l),
         u = c === 0 ? 1 : 0.45 + Math.random() * 0.4;
-      (this._noise(a, h, 0.018, "bandpass", 2600 * (0.85 + Math.random() * 0.35), 1.1, 0.1 * u),
-        c < 3 && this._tone(a, h, 0.03, "sine", 200 * (0.9 + Math.random() * 0.2), 90, 0.035 * u));
+      (this._noise(a, h, 0.018, "bandpass", 2600 * (0.85 + Math.random() * 0.35) * (this.pitch || 1), 1.1, 0.1 * u),
+        c < 3 && this._tone(a, h, 0.03, "sine", 200 * (0.9 + Math.random() * 0.2) * (this.pitch || 1), 90, 0.035 * u));
     }
   }
   tension(t, e, n) {
@@ -11335,6 +11407,7 @@ var PAY = 30000,
     glove: { price: 30000, name: "목장갑", desc: "손으로 크게 쥐어뜯기" },
     rake: { price: 60000, name: "갈퀴", desc: "한쪽을 통째로 긁어 뽑기" },
     razor: { price: 60000, name: "면도칼", desc: "눈썹 위를 한 번에 날리기" },
+    money: { price: 300000, name: "돈뭉치", desc: "한 사람에게 쥐여 주기" },
   },
   SHOP_HINT = "번 돈으로 새 도구를 살 수 있어요",
   ROT_HINT = "오른쪽 동그라미를 밀어서 돌려 보세요",
@@ -11360,6 +11433,10 @@ function eulReul(w) {
 }
 function refreshShop() {
   for (let b of ui.tools.querySelectorAll("button")) {
+    if (b.dataset.tool === "money") {
+      refreshMoneyBtn(b);
+      continue;
+    }
     let k = b.dataset.tool,
       own = !!game.owned[k],
       sh = SHOP[k];
@@ -11373,6 +11450,7 @@ function refreshShop() {
 }
 function selectTool(i) {
   if (!TOOL_KEYS.includes(i) || game.grab || game.razor || !game.owned[i]) return;
+  game.moneyArmed && ((game.moneyArmed = !1), refreshShop());
   // 머리카락이 다 빠진 뒤에는 면도칼로 그을 자리가 없다
   if (i === "razor" && game.state === "brain") return;
   game.tool = i;
@@ -11409,6 +11487,7 @@ function closeShop() {
   ((shopTool = null), ui.shop.classList.remove("show"));
 }
 function buyTool(k) {
+  if (k === "money") return;
   let sh = SHOP[k];
   if (game.owned[k] || !inOrder(k) || game.money < sh.price || game.grab) return;
   ((game.money -= sh.price),
@@ -11454,6 +11533,10 @@ for (let i of ui.tools.querySelectorAll("button"))
   i.addEventListener("click", (t) => {
     (t.stopPropagation(), sound.start(), sound.setMuted(muted), sound.resume());
     let k = i.dataset.tool;
+    if (k === "money") {
+      moneyClick();
+      return;
+    }
     game.owned[k]
       ? (closeShop(), selectTool(k), sound.play("tick", 0, 0.5))
       : (shopTool === k ? closeShop() : openShop(k), sound.play("tick2", 0, 0.6));
@@ -11461,6 +11544,7 @@ for (let i of ui.tools.querySelectorAll("button"))
 window.addEventListener("keydown", (i) => {
   let t = ["1", "2", "3", "4", "5", "6"].indexOf(i.key);
   t >= 0 && (game.state === "hair" || game.state === "brain") && selectTool(TOOL_KEYS[t]);
+  i.key === "7" && game.owned.razor && moneyClick();
   // 방향키: 좌우로 돌리고, 위아래로 내려다보는 높이를 바꾼다
   let k = { ArrowLeft: [-34, 0], ArrowRight: [34, 0], ArrowUp: [0, 30], ArrowDown: [0, -30] }[i.key];
   k && (i.preventDefault(), orbitBy(k[0], k[1]));
@@ -11656,6 +11740,18 @@ function placePerson(i, t, e) {
   buildVellus(i, i.brainTotal);
   let n = i.R.int(8, 11);
   for (let s = 0; i.itemSet.size < n && s < 500; s++) i.itemSet.add(i.R.int(0, i.hair.strands.length - 1));
+  {
+    let N = i.hair.strands.length,
+      want = Math.round(N * DEEP_RATE),
+      ds = new Set();
+    for (let s = 0; ds.size < want && s < 3000; s++) {
+      let k = i.R.int(0, N - 1),
+        st = i.hair.strands[k];
+      st.thick || st.plucked || i.itemSet.has(k) || ds.add(k);
+    }
+    for (let k of ds) i.hair.strands[k].deep = !0;
+    ds.size && (i.hair.markDeep([...ds]), i.head.markDots([...ds].map((k) => i.hair.strands[k].root), 1, 0.014, 0.45));
+  }
   ((i.habitPool = i.R.shuffle(Object.keys(HABIT_ITEMS).slice())),
     (i.selfPool = i.R.shuffle(Object.keys(SELF_ITEMS).slice())),
     (i.normalPost = 0),
@@ -11844,9 +11940,10 @@ function updateCamera(i, t) {
   game.camPitch = t ? pT : damp(game.camPitch || 0, pT, game.state === "reboot" ? 2.4 : 7, i);
   let e = game.cur,
     // 텅 빈 눈으로 쳐다보는 동안(1.8초)은 얼굴에 붙어 있다가, 그다음에 물러나며 줄을 보여 준다
-    n = ["leave", "advance", "wait"].includes(game.state) || (game.state === "stare" && game.t > 1.8);
+    n = ["leave", "advance", "wait"].includes(game.state) || (game.state === "stare" && game.t > 1.8) || (game.state === "gift" && game.t > GIFT_BOW0 + 1.1),
+    zt = n ? 1 : game.state === "gift" ? GIFT_ZOOM : 0;
   if (
-    ((game.zoom = t ? (n ? 1 : 0) : damp(game.zoom, n ? 1 : 0, n ? 2.4 : 1.8, i)),
+    ((game.zoom = t ? zt : damp(game.zoom, zt, n ? 2.4 : 3.2, i)),
     e && ["hair", "brain", "reboot"].includes(game.state))
   ) {
     let r = e.head.root.getWorldPosition(new Vector3());
@@ -11866,7 +11963,9 @@ function updateCamera(i, t) {
     : (_0.lerp(s.pos, 1 - Math.exp(-i * 4)), y0.lerp(s.look, 1 - Math.exp(-i * 4))),
     camera.position.copy(_0),
     camera.lookAt(y0),
-    camera.fov !== s.fov && ((camera.fov = s.fov), camera.updateProjectionMatrix()));
+    (game.punch = damp(game.punch || 0, 0, 7, i)),
+    (game.fovNow = s.fov * (1 - 0.05 * game.punch)),
+    Math.abs(camera.fov - game.fovNow) > 1e-4 && ((camera.fov = game.fovNow), camera.updateProjectionMatrix()));
   // 뽑힌 머리카락·쪽지가 늘어지는 방향: 정면에서는 그대로 아래, 위에서 내려다볼수록 화면 아래쪽으로
   camera.updateMatrixWorld();
   _cu.setFromMatrixColumn(camera.matrixWorld, 1);
@@ -13949,7 +14048,10 @@ function grabHair(i, t, e) {
       );
     });
   game.forceItem && !p && ((x[0].item = !0), (p = !0));
+  let dp = x.some((m) => m.st.deep && !m.st.stub),
+    dk = dp ? { tweezers: 1.9, clamp: 1.4 }[o] || 1 : 1;
   let g = {
+    deep: dp,
     type: "hair",
     tool: o,
     parts: x,
@@ -13961,7 +14063,7 @@ function grabHair(i, t, e) {
     sy: e,
     popped: !1,
     willItem: p,
-    th: pullThresholdPx() * a.th * (p ? 1.25 : 1),
+    th: pullThresholdPx() * a.th * (p ? 1.25 : 1) * dk,
     tension: 0,
     gripHead: u.clone(),
     normalHead: d.clone(),
@@ -13970,7 +14072,7 @@ function grabHair(i, t, e) {
   };
   if (
     (TENT.uTentC.value.copy(o === "tape" ? u.clone().addScaledVector(d, -0.006) : r.root),
-    (TENT.uTentR.value = a.tentR * (p ? 1.2 : 1)),
+    (TENT.uTentR.value = a.tentR * (p ? 1.2 : 1) * (dp ? 1.25 : 1)),
     beginGrab(g),
     o === "tape")
   ) {
@@ -14056,13 +14158,13 @@ function updateGrab(i) {
     r > 1 ? Pc.normalize().addScaledVector(Bd, t.type === "brain" ? 0.22 : 0.5).normalize() : Pc.copy(Bd));
   let l = t.type === "brain",
     c = l ? null : TOOLS[t.tool],
-    u = (l ? t.D : c.Dmax * (t.willItem ? 1.35 : 1)) * (1 - Math.exp((l ? -1.7 : -2.3) * o));
+    u = (l ? t.D : c.Dmax * (t.willItem ? 1.35 : 1) * (t.deep ? 1.5 : 1)) * (1 - Math.exp((l ? -1.7 : -2.3) * o));
   if (
     (t.gripW.copy(t.grip0W).addScaledVector(Pc, u),
     toolTip.tip.copy(t.gripW),
     e.head.root.getWorldQuaternion(fs).invert(),
     TENT.uTentD.value.copy(Pc).applyQuaternion(fs).normalize(),
-    (TENT.uTentA.value = (u / HEAD_SCALE) * (l ? t.tentK : c.tentK * (t.willItem ? 1.3 : 1))),
+    (TENT.uTentA.value = (u / HEAD_SCALE) * (l ? t.tentK : c.tentK * (t.willItem ? 1.3 : 1) * (t.deep ? 1.35 : 1))),
     (l ? pullVellus(t, e) : bendStrands(t, e), t.tapeObj))
   ) {
     (t.tapeObj.position.copy(t.gripW), t.tapeObj.rotation.set(0, 0, 0), e.head.root.getWorldQuaternion(fs));
@@ -14082,7 +14184,37 @@ function updateGrab(i) {
       Math.min(1, o * (l ? 1 : 0.85 + 0.15 * Math.min(1, t.parts.length / 10))),
       t.pan,
     ),
+    trackPull(t, r, o),
     o >= 1 && popGrab());
+}
+// 당기는 속도(화면 짧은 변 길이 / 초)를 잰다. 부드럽게 잰 값의 최고치를 들고 있다가 뽑히는 순간 판정에 쓴다
+function trackPull(g, r, o) {
+  let now = performance.now(),
+    dt = g.lastT ? Math.max(1, now - g.lastT) / 1e3 : 0;
+  if (dt > 0) {
+    let inst = Math.max(0, r - g.lastR) / minDim() / dt;
+    g.spdE = lerp(g.spdE || 0, inst, 1 - Math.exp(-dt / 0.06));
+    g.spd = Math.max(g.spdE, (g.spd || 0) * Math.exp(-dt * 6));
+  }
+  ((g.lastT = now), (g.lastR = r));
+  // 당기기 시작한 순간부터 뽑힐 때까지 걸린 시간으로 '확 잡아챔/천천히'를 가른다
+  o > 0.05 ? g.t0 || (g.t0 = now) : o < 0.02 && (g.t0 = 0);
+  // 휴대폰: 팽팽해질수록 짧은 진동이 촘촘해진다
+  if (canVibe()) {
+    g.vibT = (g.vibT || 0) - dt;
+    o > 0.3 &&
+      g.vibT <= 0 &&
+      (navigator.vibrate(g.deep ? 14 : 9), (g.vibT = lerp(0.22, 0.06, clamp((o - 0.3) / 0.7)) * (g.deep ? 0.75 : 1)));
+  }
+}
+function canVibe() {
+  return !!navigator.vibrate && pointer.type !== "mouse" && !pageHidden;
+}
+function vibe(p) {
+  if (canVibe())
+    try {
+      navigator.vibrate(p);
+    } catch (e) {}
 }
 var zd = new Vector3();
 function bendStrands(i, t) {
@@ -14174,7 +14306,7 @@ function hangStrands(i, t) {
     if (
       (i.clump
         ? (_bq.setFromUnitVectors(_n.set(0, 1, 0), h), placeRootInstances(i, n, l[0], h, _bq))
-        : (n.bulb.position.copy(l[0]), n.bulb.quaternion.setFromUnitVectors(_n.set(0, 1, 0), h)),
+        : n.bulb && (n.bulb.position.copy(l[0]), n.bulb.quaternion.setFromUnitVectors(_n.set(0, 1, 0), h)),
       n.slip &&
         ((n.rootEnd = (n.rootEnd || new Vector3()).copy(l[0]).addScaledVector(h, n.rk ? rootExtent(n.rk) : 0)),
         (n.outDir = (n.outDir || new Vector3()).copy(h))),
@@ -14362,7 +14494,10 @@ function makeRoot(rk) {
     w = 0.0011 * (1 + 0.2 * rk.k);
   (b.scale.set(w, rk.by, w), (b.position.y = 8e-4), g.add(b));
   let y = 8e-4 + rk.by * 0.85;
-  if (rk.L > 0) {
+  if (rk.coil) {
+    let t = new Mesh(coilGeo(rk.L), nerveMat);
+    ((t.position.y = y), g.add(t), (y += rk.L));
+  } else if (rk.L > 0) {
     let t = new Mesh(tailGeo, nerveMat);
     (t.scale.set(4.2e-4, rk.L, 4.2e-4), (t.position.y = y), g.add(t), (y += rk.L));
   }
@@ -14410,6 +14545,184 @@ function rootExtent(rk) {
   let y = 8e-4 + rk.by * (rk.L > 0 ? 0.85 : 1.7) + rk.L;
   return rk.bead ? y + rk.rb * 1.5 : y;
 }
+// 대물: 뿌리가 꼬불꼬불 말린 채 길게 딸려 나오고, 끝에 굵은 덩어리가 달려 있다
+function deepRootLook() {
+  return { k: 1, by: 0.0016 * 2.1, L: 0.03 + Math.random() * 0.014, coil: !0, bead: !0, rb: 0.0024 + Math.random() * 0.0008 };
+}
+function coilGeo(L) {
+  let pts = [],
+    turns = 6 + Math.random() * 3,
+    ph = Math.random() * 6.28;
+  for (let k = 0; k <= 60; k++) {
+    let f = k / 60,
+      a = ph + f * turns * 6.2832,
+      rr = 0.0015 * (1 - 0.45 * f) * (0.8 + 0.4 * Math.sin(f * 9 + ph));
+    pts.push(new Vector3(Math.cos(a) * rr, f * L, Math.sin(a) * rr));
+  }
+  return new qi.TubeGeometry(new qi.CatmullRomCurve3(pts), 120, 0.00058, 6, !1);
+}
+// 끊긴 가닥: 두피에서 짧게 삐죽 솟은 밑동만 남긴다
+function makeStub(P, st) {
+  let src = st.P,
+    n = src.length / 3 - 1,
+    q = new Float32Array(src.length),
+    d = st.dir;
+  for (let k = 0; k <= n; k++) {
+    let f = (k / n) * STUB_LEN;
+    ((q[k * 3] = src[0] + d.x * f), (q[k * 3 + 1] = src[1] + d.y * f), (q[k * 3 + 2] = src[2] + d.z * f));
+  }
+  ((st.P = q), (st.stub = !0), P.hair.show(st.i));
+  game.hint.broke || ((game.hint.broke = !0), showHint("너무 세게 당기면 끊어져요", 2.6));
+}
+// 연달아 뽑으면 소리가 아주 조금씩 높아진다(2초 넘게 쉬면 제자리). 글자·숫자는 띄우지 않는다
+function streakPitch() {
+  let now = performance.now();
+  ((game.streak = now - (game.lastPopT || 0) < 2200 ? Math.min(10, (game.streak || 0) + 1) : 0),
+    (game.lastPopT = now),
+    (sound.pitch = 1 + 0.011 * game.streak));
+}
+// 뽑히는 순간: 아주 잠깐 멈칫하고(대물은 더 길게, 카메라도 살짝 당겨짐), 휴대폰은 '툭' 진동
+function popFeel(i, t) {
+  let c = i.parts.length;
+  if (i.broke) {
+    ((game.hitstop = Math.max(game.hitstop || 0, 0.02)), vibe(8));
+    return;
+  }
+  if (i.deepOut) {
+    ((game.hitstop = Math.max(game.hitstop || 0, 0.16)), (game.punch = 1), vibe([40, 35, 70]));
+    ((t.ctl.headJerk = Math.max(t.ctl.headJerk, 1.9)), sound.play("squelch", i.pan, 0.55));
+  } else {
+    ((game.hitstop = Math.max(game.hitstop || 0, c > 1 ? 0.07 : 0.045)), vibe(c > 1 ? 26 : 18));
+  }
+  // 천천히 깔끔하게 뽑았으면 모근이 반짝
+  i.clean && !i.clump && i.parts[0].bulb && addGlint(i.parts[0].bulb, i.deepOut ? 1.5 : 1);
+}
+var glintTex = null;
+function addGlint(obj, k) {
+  if (!glintTex) {
+    let cv = makeCanvas(64, 64),
+      x = cv.getContext("2d"),
+      gr = x.createRadialGradient(32, 32, 0, 32, 32, 32);
+    (gr.addColorStop(0, "rgba(255,255,255,1)"),
+      gr.addColorStop(0.25, "rgba(255,248,236,0.7)"),
+      gr.addColorStop(1, "rgba(255,240,220,0)"),
+      (x.fillStyle = gr),
+      x.fillRect(0, 0, 64, 64),
+      (x.fillStyle = "rgba(255,255,255,0.9)"),
+      x.fillRect(31, 4, 2, 56),
+      x.fillRect(4, 31, 56, 2),
+      (glintTex = new CanvasTexture(cv)));
+  }
+  let sp = new qi.Sprite(
+    new qi.SpriteMaterial({ map: glintTex, transparent: !0, depthTest: !1, blending: qi.AdditiveBlending }),
+  );
+  ((sp.renderOrder = 20), sp.scale.setScalar(1e-4), obj.add(sp), (game.glints ||= []).push({ sp, t: 0, k }));
+}
+function updateGlints(dt) {
+  let L = game.glints;
+  if (!L) return;
+  for (let n = L.length - 1; n >= 0; n--) {
+    let g = L[n];
+    g.t += dt;
+    let f = clamp(g.t / 0.6),
+      s = 0.014 * g.k * Math.sin(Math.PI * Math.min(1, f * 1.25)) * (1 - f * 0.4);
+    (g.sp.scale.setScalar(Math.max(1e-4, s)),
+      (g.sp.material.opacity = 1 - f),
+      (g.sp.material.rotation = f * 1.2),
+      f >= 1 && (g.sp.removeFromParent(), g.sp.material.dispose(), L.splice(n, 1)));
+  }
+}
+// ───────── 돈뭉치 ─────────
+var GIFT_PRICE = 300000,
+  GIFT_ZOOM = 0.5,
+  GIFT_BOW0 = 1.7,
+  GIFT_ARM = { x: -0.5, y: 0.8, z: -0.2, el: -1.8, hx: 0, hz: 0.25 },
+  GIFT_HOLD = { x: 0, y: -0.06, z: 0.03, rx: 0, ry: 0, rz: 0 };
+function refreshMoneyBtn(b) {
+  let show = !!game.owned.razor,
+    can = game.money >= GIFT_PRICE;
+  (ui.tools.classList.toggle("has-money", show), !can && game.moneyArmed && (game.moneyArmed = !1));
+  let on = !!game.moneyArmed;
+  (b.classList.toggle("locked", !on),
+    b.classList.toggle("afford", can && !on),
+    b.classList.toggle("on", on),
+    (b.querySelector(".price").textContent = "30만원"),
+    b.setAttribute("aria-label", "돈뭉치 " + won(GIFT_PRICE)));
+  if (on) for (let t of ui.tools.querySelectorAll("button")) t.dataset.tool !== "money" && t.classList.remove("on");
+}
+function moneyClick() {
+  if (!(game.state === "hair" || game.state === "brain") || game.grab || game.razor || !game.owned.razor) return;
+  if (game.moneyArmed) {
+    ((game.moneyArmed = !1), refreshShop());
+    for (let t of ui.tools.querySelectorAll("button")) t.classList.toggle("on", t.dataset.tool === game.tool);
+    sound.play("tick", 0, 0.5);
+    return;
+  }
+  if (game.money < GIFT_PRICE) {
+    (shopTool === "money" ? closeShop() : openShop("money"), sound.play("tick2", 0, 0.6));
+    return;
+  }
+  (closeShop(), (game.moneyArmed = !0), refreshShop(), sound.play("paper", 0, 0.5));
+  game.hint.gift || ((game.hint.gift = !0), showHint("얼굴을 누르면 쥐여 줘요", 3));
+}
+function giveMoney() {
+  let P = game.cur;
+  if (!P || game.money < GIFT_PRICE) {
+    ((game.moneyArmed = !1), refreshShop());
+    return;
+  }
+  ((game.money -= GIFT_PRICE), (game.moneyArmed = !1), (game.gifts = (game.gifts || 0) + 1), refreshShop(), saveGame(), hideHint());
+  for (let t of ui.tools.querySelectorAll("button")) t.classList.toggle("on", t.dataset.tool === game.tool);
+  ((P.S.happyT = 1), (P.giftK = 0), (P.yawT = Math.round(P.yaw / (Math.PI * 2)) * Math.PI * 2), (P.ctl.headJerk = 0.6));
+  let b = makeMoneyBundle(),
+    hand = P.body.j.handR;
+  (b.position.set(GIFT_HOLD.x, GIFT_HOLD.y, GIFT_HOLD.z), b.rotation.set(GIFT_HOLD.rx, GIFT_HOLD.ry, GIFT_HOLD.rz), hand.add(b), (P.bundle = b));
+  (sound.play("paper", 0, 0.8), setTimeout(() => sound.play("soft", 0, 0.6), 90), vibe(22));
+  setState("gift");
+}
+var moneyTex = null;
+function makeMoneyBundle() {
+  if (!moneyTex) {
+    // 윗면: 이름 없는 노란 지폐(실제 지폐 도안은 쓰지 않는다), 옆면: 겹겹이 쌓인 종이 결
+    let cv = makeCanvas(256, 112),
+      x = cv.getContext("2d");
+    let gr = x.createLinearGradient(0, 0, 256, 112);
+    (gr.addColorStop(0, "#f9df8a"), gr.addColorStop(1, "#eab64b"), (x.fillStyle = gr), x.fillRect(0, 0, 256, 112));
+    ((x.strokeStyle = "#b9802a"), (x.lineWidth = 3), x.strokeRect(7, 7, 242, 98));
+    ((x.lineWidth = 1.2), x.strokeRect(13, 13, 230, 86));
+    for (let k = 0; k < 7; k++) (x.beginPath(), x.ellipse(70, 56, 34 - k * 4, 26 - k * 3, 0, 0, Math.PI * 2), x.stroke());
+    ((x.fillStyle = "rgba(255,255,255,.35)"), x.beginPath(), x.ellipse(190, 56, 30, 30, 0, 0, Math.PI * 2), x.fill());
+    ((x.fillStyle = "#a86c1f"), (x.font = "bold 22px sans-serif"), x.fillText("50000", 168, 98));
+    let top = new CanvasTexture(cv);
+    top.colorSpace = SRGBColorSpace;
+    let cs = makeCanvas(128, 32),
+      y = cs.getContext("2d");
+    ((y.fillStyle = "#f3ead3"), y.fillRect(0, 0, 128, 32));
+    for (let k = 0; k < 32; k += 2) ((y.fillStyle = k % 4 ? "#e0d2b0" : "#efe4c8"), y.fillRect(0, k, 128, 1));
+    let side = new CanvasTexture(cs);
+    side.colorSpace = SRGBColorSpace;
+    moneyTex = { top, side };
+  }
+  let g = new Group(),
+    W = 0.15,
+    D = 0.068,
+    H = 0.032,
+    sideM = new MeshStandardMaterial({ map: moneyTex.side, roughness: 0.85 }),
+    topM = new MeshStandardMaterial({ map: moneyTex.top, roughness: 0.6 }),
+    box = new Mesh(new BoxGeometry(W, H, D), [sideM, sideM, topM, topM, sideM, sideM]);
+  ((box.castShadow = !0), g.add(box));
+  let band = new Mesh(new BoxGeometry(0.03, H + 0.003, D + 0.003), new MeshStandardMaterial({ color: 0xf4efe6, roughness: 0.7 }));
+  g.add(band);
+  return g;
+}
+var DEEP_RATE = 0.09,
+  DEEP_R = 1.9,
+  STUB_LEN = 0.012,
+  JERK_DUR = 0.06,
+  CLEAN_DUR = 0.45;
+function pullDur(g) {
+  return g.t0 ? (performance.now() - g.t0) / 1e3 : 1;
+}
 var bulbGeo = new SphereGeometry(1, 10, 8),
   bulbMat = new MeshStandardMaterial({
     color: 15985118,
@@ -14455,12 +14768,17 @@ function popGrab() {
     let s = t.hair.seg,
       r = [];
     let beads = 0;
+    // 핀셋 한 가닥: 너무 세게 확 잡아채면 중간에 끊기고, 천천히 당기면 모근째 깔끔하게 빠진다
+    let p0 = i.parts[0].st,
+      brk = i.tool === "tweezers" && i.parts.length === 1 && !i.parts[0].item && !p0.stub && pullDur(i) < JERK_DUR,
+      clean = i.tool === "tweezers" && !brk && pullDur(i) > CLEAN_DUR;
+    ((i.broke = brk), (i.clean = clean), (i.deepOut = !brk && (i.tool === "tweezers" || i.tool === "clamp") && i.parts.some((u) => u.st.deep)));
     for (let u of i.parts) {
       let d = u.st;
-      ((d.plucked = !0), t.plucked++, r.push(d.root));
-      u.rk = rootLook(t.plucked / t.total, beads < 6, u.item);
+      brk ? (u.broken = !0) : ((d.plucked = !0), t.plucked++, r.push(d.root));
+      u.rk = d.deep && !brk ? deepRootLook() : rootLook(t.plucked / t.total, beads < 6, u.item);
       u.rk.bead && beads++;
-      i.clump || (u.mesh.removeFromParent(), e.add(u.mesh), (u.mesh.userData.r0 = t.hair.r0 * HEAD_SCALE));
+      i.clump || (u.mesh.removeFromParent(), e.add(u.mesh), (u.mesh.userData.r0 = t.hair.r0 * HEAD_SCALE * (d.deep ? DEEP_R : 1)));
       let f = u.bent,
         p = [];
       for (let g = 0; g <= s; g++) p.push(new Vector3(f[g * 3], f[g * 3 + 1], f[g * 3 + 2]).applyMatrix4(n));
@@ -14470,7 +14788,7 @@ function popGrab() {
         t: 0,
         flat: new Float32Array((s + 1) * 3),
       };
-      i.clump || ((u.bulb = makeRoot(u.rk)), e.add(u.bulb));
+      i.clump || u.broken || ((u.bulb = makeRoot(u.rk)), e.add(u.bulb));
       if (u.item) {
         t.itemSet.delete(d.i);
         let g = t.plucked / t.total,
@@ -14497,16 +14815,20 @@ function popGrab() {
       (i.bulbs.frustumCulled = !1),
       e.add(i.bulbs),
       rootInstances(i, e));
-    t.head.markDots(r, 0, 0.0065, 0.55);
+    r.length && t.head.markDots(r, 0, 0.0065, 0.55);
+    // 끊긴 가닥은 두피에 짧은 밑동으로 남아, 한 번 더 집어서 뽑아야 한다
+    brk && makeStub(t, p0);
     let o = i.tool === "tweezers" ? 1 : i.tool === "clamp" ? 2 : i.tool === "tape" ? 3 : i.tool === "rake" ? 5 : 4,
-      a = i.parts.filter((u) => !u.item).slice(0, o),
+      a = i.parts.filter((u) => !u.item && !u.broken).slice(0, o),
       l = t.plucked / t.total;
     (a.forEach((u, d) => {
-      u.slip = attachSlip(i, pickThought(l), "thought", d);
+      // 뿌리 깊은 생각: 대물 가닥에서는 사회 의제 쪽이 나온다
+      u.slip = attachSlip(i, u.st.deep ? pickAgenda() : pickThought(l), "thought", d);
     }),
       a.length && setTimeout(() => sound.play("paper", i.pan, 0.22), 110),
       i.tapeObj && (e.attach(i.tapeObj), (i.showQ = tapeShowQuat(i))));
     let c = i.parts.length;
+    streakPitch();
     i.tool === "rake"
       ? (sound.play("rakeRip", i.pan, 1), sound.pops(18, i.pan, 0.45, 0.04))
       : i.tool === "glove"
@@ -14515,8 +14837,15 @@ function popGrab() {
         ? (sound.play("rip", i.pan, 0.55 + Math.min(0.35, c * 0.01)),
           sound.pops(Math.min(10, Math.ceil(c / 4)), i.pan, 0.45, 0.02))
         : c > 1
-          ? sound.pops(c, i.pan, 0.85, 0)
-          : sound.play(i.items.length ? "popBig" : "pop", i.pan, i.items.length ? 0.9 : 1);
+          ? (sound.pops(c, i.pan, 0.85, 0), i.deepOut && sound.play("deepPop", i.pan, 0.8))
+          : brk
+            ? sound.play("snapDry", i.pan, 0.9)
+            : sound.play(
+                i.deepOut ? "deepPop" : i.items.length ? "popBig" : clean ? "pok" : "pop",
+                i.pan,
+                i.items.length ? 0.9 : 1,
+              );
+    sound.pitch = 1;
     for (let u of i.items) setTimeout(() => sound.play(u.sfx, i.pan, 0.7), 70 + Math.random() * 60);
     let h = Math.min(1, c / 25);
     ((t.ctl.flinch = 0.7 + 0.3 * h),
@@ -14525,6 +14854,7 @@ function popGrab() {
       (t.ctl.headJerk = 0.6 + 0.7 * h + (i.tool === "glove" ? 0.6 : i.tool === "rake" ? 0.95 : 0)),
       game.hint.hair || ((game.hint.hair = !0), game.hintText && hideHint()),
       (t.S.hairProg = t.plucked / t.total));
+    popFeel(i, t);
     // 다음 프레임을 기다리지 않고 바로 들고 있는 자리 기준으로 그려 둔다(한 프레임 튀는 것 방지)
     hangStrands(i, 0);
   } else {
@@ -14586,7 +14916,8 @@ function popGrab() {
         ups: Array.from({ length: 10 }, () => new Vector3(0, 0, 1)),
       }));
     let c = i.parts.length;
-    (sound.play("squelch", i.pan, i.thickPull ? 1 : 0.85),
+    (streakPitch(),
+      sound.play("squelch", i.pan, i.thickPull ? 1 : 0.85),
       c > 1 && sound.pops(Math.min(12, c), i.pan, 0.5, 0.03),
       i.tool === "tape" && sound.play("rip", i.pan, 0.5),
       i.tapeObj && (e.attach(i.tapeObj), (i.showQ = tapeShowQuat(i))),
@@ -14596,6 +14927,10 @@ function popGrab() {
       (t.S.brainProg = t.brainPlucked / t.brainTotal),
       t.body.setStage(t.S.brainProg >= 0.66 ? 2 : t.S.brainProg >= 0.3 ? 1 : 0),
       game.hint.brain || ((game.hint.brain = !0), game.hintText && hideHint()),
+      (sound.pitch = 1),
+      (game.hitstop = Math.max(game.hitstop || 0, i.thickPull ? 0.12 : 0.05)),
+      i.thickPull && (game.punch = 1),
+      vibe(i.thickPull ? [30, 40, 60] : 16),
       hangVellus(i, 0));
   }
 }
@@ -14756,8 +15091,20 @@ function applyStationPose(i, t, e) {
     (a.spineX += r.sp || 0),
     (a.chestX += r.ch || 0),
     (a.spineX += Math.sin(game.time * 1.2 + i.seed) * 0.008 + i.bow),
-    (a.hipX = Math.sin(game.time * 0.5 + i.seed) * 0.008 * (1 - o)),
-    i.body.applyPose(a));
+    (a.hipX = Math.sin(game.time * 0.5 + i.seed) * 0.008 * (1 - o)));
+  if (i.giftK > 0) {
+    let g = smoothstep(0, 1, i.giftK);
+    for (let h = 0; h < 2; h++) {
+      let A = a.arms[h];
+      ((A.x = lerp(A.x, GIFT_ARM.x, g)),
+        (A.y = lerp(A.y || 0, GIFT_ARM.y * (h === 0 ? -1 : 1), g)),
+        (A.z = lerp(A.z, GIFT_ARM.z, g)),
+        (A.el = lerp(A.el, GIFT_ARM.el, g)),
+        (A.hx = lerp(A.hx || 0, GIFT_ARM.hx, g)),
+        (A.hz = lerp(A.hz || 0, GIFT_ARM.hz, g)));
+    }
+  }
+  i.body.applyPose(a);
 }
 var Vd = new Vector3(),
   Dw = new Matrix4();
@@ -14812,7 +15159,7 @@ function updateState(i) {
   let t = game.cur;
   switch (game.state) {
     case "hair": {
-      ((toolTip.show = !!game.grab || !!game.razor || (pointer.type === "mouse" && pointer.inside)),
+      ((toolTip.show = !game.moneyArmed && (!!game.grab || !!game.razor || (pointer.type === "mouse" && pointer.inside))),
         t.plucked >= t.total &&
           !game.grab &&
           (game.flags.baldAt || (game.flags.baldAt = game.time),
@@ -14827,7 +15174,7 @@ function updateState(i) {
       break;
     }
     case "brain":
-      ((toolTip.show = !!game.grab || (pointer.type === "mouse" && pointer.inside)),
+      ((toolTip.show = !game.moneyArmed && (!!game.grab || (pointer.type === "mouse" && pointer.inside))),
         t.brainPlucked >= t.brainTotal &&
           !game.grab &&
           (game.flags.doneAt || (game.flags.doneAt = game.time),
@@ -14855,6 +15202,16 @@ function updateState(i) {
       e > 0.27 && !n.hat && ((n.hat = !0), dropHat(t), t.head.clearMarks(), t.body.setStage(3));
       ((t.normalPost = smoothstep(0.55, 0.95, e)),
         e >= 1 && ((t.S.normal = !0), game.t > 3.6 + 0.6 && setState("stare")));
+      break;
+    }
+    case "gift": {
+      // 돈뭉치를 받자마자 활짝 웃고, 잠깐 쳐다보다 꾸벅 인사하고 나간다(머리카락·옷 그대로, 모자 없음)
+      let T = game.t;
+      ((t.giftK = Math.min(1, T / 0.35)),
+        (t.bow = T > GIFT_BOW0 && T < GIFT_BOW0 + 1.15 ? 0.5 * Math.sin(Math.PI * clamp((T - GIFT_BOW0) / 1.15)) : 0),
+        T > GIFT_BOW0 + 0.2 && !game.flags.bowSfx && ((game.flags.bowSfx = !0), sound.play("soft", 0, 0.5)),
+        T > GIFT_BOW0 + 1.0 && !game.flags.reveal && ((game.flags.reveal = !0), revealNext()),
+        T > GIFT_BOW0 + 1.5 && ((t.bow = 0), startLeave(t, !0)));
       break;
     }
     case "stare": {
@@ -14917,15 +15274,15 @@ function updateHatDrop(p, dt) {
     h.scale.set(H.s0.x * (1 + sq * 0.45), H.s0.y * (1 - sq), H.s0.z * (1 + sq * 0.45)));
   s > 1 && ((H.done = !0), (h.position.y = H.y0), h.scale.copy(H.s0));
 }
-function startLeave(i) {
-  (setTimeout(pay, 450),
+function startLeave(i, gift) {
+  (gift || setTimeout(pay, 450),
     (game.cur = null),
     game.done++,
     game.leaving.push(i),
     setShadows(i, !0),
     setTentOn(i, !1),
     setState("leave"),
-    walkTo(i, -3.4, 0.05, NORMAL_GAIT, "stepShoe", 0.85, () => {
+    walkTo(i, -3.4, 0.05, gift ? i.look.gait : NORMAL_GAIT, gift ? "stepSlipper" : "stepShoe", 0.85, () => {
       (game.leaving.splice(game.leaving.indexOf(i), 1), scene.remove(i.root), i.dispose());
     }));
 }
@@ -15031,6 +15388,10 @@ canvas.addEventListener("pointerdown", (i) => {
     // 마우스 오른쪽·가운데 단추로 끌면 머리카락은 건드리지 않고 돌리기만 한다
     if (i.pointerType === "mouse" && i.button !== 0) {
       game.rot = { lastX: t, lastY: e, both: !0 };
+      return;
+    }
+    if (game.moneyArmed && (game.state === "hair" || game.state === "brain") && game.cur) {
+      raycastHead(t, e) ? giveMoney() : (game.rot = { lastX: t, lastY: e, both: !0 });
       return;
     }
     if (game.state === "hair" && game.cur && activeTool() === "razor") {
@@ -15234,6 +15595,7 @@ function step(i) {
     updatePeople(i),
     updateVellus(game.cur),
     updateFlyers(i),
+    updateGlints(i),
     updateSprays(i),
     updateLid(i),
     updateTentRelease(i),
@@ -15271,6 +15633,8 @@ boot();
 DEBUG &&
   (window.__g = {
     G: game,
+    GA: GIFT_ARM,
+    GH: GIFT_HOLD,
     camera: camera,
     sound: sound,
     THREE: qi,
