@@ -28,6 +28,7 @@ canvas{display:block;position:fixed;inset:0;width:100%;height:100%;touch-action:
 #tools button svg{width:34px;height:34px;transition:filter .3s,opacity .3s}
 #tools button.on{background:#fff;box-shadow:0 0 0 2.5px #e2876f inset;color:#c9604a}
 #tools button.locked svg{filter:grayscale(1) brightness(1.08);opacity:.42}
+#tools button.off{opacity:.3;pointer-events:none}
 #tools button .price{display:none;font-family:'JuaSub',sans-serif;font-weight:400;font-size:12.5px;color:#9c8a83;letter-spacing:-.01em}
 #tools button.locked .name{display:none}
 #tools button.locked .price{display:block}
@@ -8912,7 +8913,7 @@ var NORMAL_GAIT = {
         (n.geometry && n.geometry.dispose(),
           n.material && (Array.isArray(n.material) ? n.material : [n.material]).forEach((s) => t.add(s)));
       });
-      for (let n of [this.hair]) for (let s of [n.mat, n.matNT]) t.add(s);
+      for (let n of [this.hair, this.vel]) if (n) for (let s of [n.mat, n.matNT]) t.add(s);
       this.head.capTotal =
         this.head.capAlive =
         this.head.capScalp =
@@ -10927,6 +10928,7 @@ function refreshShop() {
       sh = SHOP[k];
     (b.classList.toggle("locked", !own),
       b.classList.toggle("afford", !own && game.money >= sh.price),
+      b.classList.toggle("off", k === "razor" && game.state === "brain"),
       (b.querySelector(".price").textContent = own ? "" : won(sh.price)),
       b.setAttribute("aria-label", own ? sh.name : sh.name + " " + won(sh.price)));
   }
@@ -10934,6 +10936,8 @@ function refreshShop() {
 }
 function selectTool(i) {
   if (!TOOL_KEYS.includes(i) || game.grab || game.razor || !game.owned[i]) return;
+  // 머리카락이 다 빠진 뒤에는 면도칼로 그을 자리가 없다
+  if (i === "razor" && game.state === "brain") return;
   game.tool = i;
   for (let t of ui.tools.querySelectorAll("button")) t.classList.toggle("on", t.dataset.tool === i);
   // 면도칼을 들면 이마에 절개선이 그려지고, 처음 한 번은 긋는 법을 알려 준다
@@ -11012,13 +11016,13 @@ for (let i of ui.tools.querySelectorAll("button"))
   });
 window.addEventListener("keydown", (i) => {
   let t = ["1", "2", "3", "4", "5", "6"].indexOf(i.key);
-  t >= 0 && game.state === "hair" && selectTool(TOOL_KEYS[t]);
+  t >= 0 && (game.state === "hair" || game.state === "brain") && selectTool(TOOL_KEYS[t]);
   // 방향키: 좌우로 돌리고, 위아래로 내려다보는 높이를 바꾼다
   let k = { ArrowLeft: [-34, 0], ArrowRight: [34, 0], ArrowUp: [0, 30], ArrowDown: [0, -30] }[i.key];
   k && (i.preventDefault(), orbitBy(k[0], k[1]));
 });
 function updateToolbar() {
-  let i = game.state === "hair" && !game.titleUp;
+  let i = (game.state === "hair" || game.state === "brain") && !game.titleUp;
   i !== game.toolbarOn &&
     ((game.toolbarOn = i),
     ui.tools.classList.toggle("show", i),
@@ -11130,6 +11134,7 @@ function newProgress() {
 }
 function setTentOn(i, t) {
   ((i.head.skinMat.userData.u.uTentOn.value = t ? 1 : 0), (i.hair.mat.userData.u.uTentOn.value = t ? 1 : 0));
+  i.vel && (i.vel.mat.userData.u.uTentOn.value = t ? 1 : 0);
 }
 function placePerson(i, t, e) {
   (scene.add(i.root),
@@ -11141,6 +11146,7 @@ function placePerson(i, t, e) {
     (i.brainTotal = i.R.int(38, 46)),
     (i.brainPlucked = 0),
     (i.itemSet = new Set()));
+  buildVellus(i, i.brainTotal);
   let n = i.R.int(8, 11);
   for (let s = 0; i.itemSet.size < n && s < 500; s++) i.itemSet.add(i.R.int(0, i.hair.strands.length - 1));
   ((i.habitPool = i.R.shuffle(Object.keys(HABIT_ITEMS).slice())),
@@ -12456,7 +12462,7 @@ function lobotomize(P) {
   }
   inner.computeVertexNormals();
   (g.add(um), g.add(new Mesh(inner, cutSurfaceMat())));
-  (setTentOn(P, !1), g.add(P.hair.mesh), (L.lidG = g));
+  (setTentOn(P, !1), g.add(P.hair.mesh), P.vel && (g.add(P.vel.mesh), P.vel.strands.forEach((v) => (v.plucked = !0)), (P.vel.left = 0)), (L.lidG = g));
   // 이제 머리카락은 하나도 남지 않았다
   let roots = [];
   for (let s of P.hair.strands) s.plucked || ((s.plucked = !0), s.root.y < C.yc && roots.push(s.root));
@@ -12614,7 +12620,7 @@ function updateLid(dt) {
   if (L.t > 2.2) {
     ((game.lid = null), scene.remove(g), L.mat.dispose());
     for (let x of L.parts) x.dispose();
-    (L.P.hair.geo.dispose(), L.P.lobo && (L.P.lobo.lidG = null));
+    (L.P.hair.geo.dispose(), L.P.vel && L.P.vel.geo.dispose(), L.P.lobo && (L.P.lobo.lidG = null));
   }
 }
 // 드러난 뇌는 처음에 부풀어 오르듯 솟고, 그 뒤로는 아주 조금씩 맥박 치듯 움직인다
@@ -12637,7 +12643,7 @@ var toolModels = {
 tapeCursor.visible = !1;
 scene.add(tapeCursor);
 function activeTool() {
-  return game.state === "brain" ? "tweezers" : game.tool;
+  return game.state === "brain" && game.tool === "razor" ? "tweezers" : game.tool;
 }
 var b0 = new Vector3(),
   S0 = new Vector3(),
@@ -12709,10 +12715,14 @@ function updateToolModel(i) {
     let r = s.s * lerp(n.closeA, n.openA, t.open);
     n.axis === "x" ? (s.piv.rotation.x = r) : (s.piv.rotation.y = r);
   }
-  (n.g.position.copy(t.tip),
-    n.g.lookAt(
-      t.tip.clone().addScaledVector(b0, 0.1).addScaledVector(S0, -0.055).addScaledVector(E0, 0.045),
-    ));
+  let tgt = t.tip.clone().addScaledVector(b0, 0.1).addScaledVector(S0, -0.055).addScaledVector(E0, 0.045),
+    G = game.grab;
+  G &&
+    G.type === "brain" &&
+    !G.popped &&
+    G.pcW &&
+    tgt.lerp(_n.copy(t.tip).addScaledVector(G.pcW, 0.12).addScaledVector(E0, 0.03), clamp(G.tension * 2.5));
+  (n.g.position.copy(t.tip), n.g.lookAt(tgt));
 }
 var _n = new Vector3();
 function toScreen(
@@ -12835,10 +12845,10 @@ function raycastScalp(i, t) {
   let s = e.head.root.worldToLocal(n[0].point.clone());
   return s.clone().normalize().y < 0.12 ? null : s;
 }
-// ───────── 뇌 단계 ─────────
-// 뇌 조각은 한 사람당 40개 남짓. 두피에는 한 번에 최대 18개까지만 불룩하게 솟고,
-// 하나를 뽑으면 잠시 뒤 다른 자리에서 새로 솟아올라 전부 뽑을 때까지 계속 나온다.
-var BRAIN_ACTIVE = 18;
+// ───────── 뇌 단계: 솜털 ─────────
+// 머리카락 사이에는 처음부터 하얀 솜털이 듬성듬성 나 있다. 머리카락을 다 뽑으면 이 솜털만 남는다.
+// 솜털을 집어 당기면 뿌리 밑으로 분홍빛 신경 줄이 길게 딸려 나오다가, 끝에 매달린 뇌 조각과 함께 뽑힌다.
+// 정수리(가마)에는 유난히 굵은 털이 한 가닥 있어서, 다른 솜털이 다 뽑힐 때까지 남는다.
 // 지금 꺼진(dent) 정도를 반영한 두피 표면 점
 var _sp0 = new Vector3(),
   _sp1 = new Vector3();
@@ -12848,95 +12858,463 @@ function scalpPoint(P, dir, out) {
   let k = P.head.mesh.morphTargetInfluences[MORPH_INDEX.dent] || 0;
   return out.copy(_sp0).lerp(_sp1, k);
 }
-function spawnBump(i, b) {
-  let cam = i.head.root.worldToLocal(camera.position.clone()),
-    camAz = Math.atan2(cam.z, cam.x),
-    n = new Vector3(),
+var VEL_SEG = 6,
+  VEL_TUBE = 12,
+  VEL_CROWN = new Vector3(0.03, 0.97, -0.12).normalize(),
+  _vu = new Vector3(),
+  _vt1 = new Vector3(),
+  _vt2 = new Vector3();
+function buildVellus(P, N) {
+  let R = new Rng(P.seed * 13 + 7),
+    cands = [];
+  for (let s of P.hair.strands) s.dir.y > -0.2 && cands.push(s.dir);
+  R.shuffle(cands);
+  // 가마 자리 굵은 털 하나 + 나머지 솜털은 고르게 흩어지게(처음엔 넓은 간격으로, 모자라면 조금씩 좁혀 가며)
+  let picks = [VEL_CROWN.clone()];
+  for (let sep = 0.42; picks.length < N && sep > 0.1; sep *= 0.86) {
+    let cs = Math.cos(sep);
+    for (let d of cands) {
+      if (picks.length >= N) break;
+      let ok = !0;
+      for (let q of picks)
+        if (q.dot(d) > cs) {
+          ok = !1;
+          break;
+        }
+      ok && picks.push(d.clone());
+    }
+  }
+  let seg = VEL_SEG,
+    hc = HAIR_COLORS[P.look.hairColor] || HAIR_COLORS.dark,
+    strands = picks.map((d, idx) => {
+      let thick = idx === 0,
+        root = scalpPoint(P, d, new Vector3()),
+        L = thick ? 0.16 : R.range(0.065, 0.1),
+        a = R.range(0, Math.PI * 2);
+      (_vt1.crossVectors(d, Math.abs(d.y) > 0.92 ? _vu.set(1, 0, 0) : _vu.set(0, 1, 0)).normalize(),
+        _vt2.crossVectors(d, _vt1));
+      let tan = _vt1.clone().multiplyScalar(Math.cos(a)).addScaledVector(_vt2, Math.sin(a)),
+        side = new Vector3().crossVectors(d, tan),
+        lift = thick ? 0.7 : R.range(0.45, 0.75),
+        curl = R.range(-1, 1) * (thick ? 1.5 : 0.8),
+        v = d.clone().multiplyScalar(lift).addScaledVector(tan, 1 - lift).normalize(),
+        p = root.clone().addScaledVector(d, 0.002),
+        Pa = new Float32Array((seg + 1) * 3);
+      ((Pa[0] = p.x), (Pa[1] = p.y), (Pa[2] = p.z));
+      for (let k = 1; k <= seg; k++)
+        (v
+          .addScaledVector(tan, 0.14)
+          .addScaledVector(side, curl * 0.16)
+          .addScaledVector(d, -0.05)
+          .normalize(),
+          p.addScaledVector(v, L / seg),
+          (Pa[k * 3] = p.x),
+          (Pa[k * 3 + 1] = p.y),
+          (Pa[k * 3 + 2] = p.z));
+      let Q = new Float32Array(Pa.length);
+      for (let k = 0; k < Pa.length; k += 3)
+        ((Q[k] = Pa[k] - root.x), (Q[k + 1] = Pa[k + 1] - root.y), (Q[k + 2] = Pa[k + 2] - root.z));
+      return {
+        dir: d,
+        root,
+        P: Pa,
+        Q,
+        len: L,
+        kg: 4,
+        plucked: !1,
+        i: idx,
+        thick,
+        r0: thick ? 0.0105 : 0.0052,
+        c0: thick ? hc.map((x) => x * 0.7) : [0.86, 0.83, 0.79],
+        c1: thick ? hc : [1, 0.99, 0.97],
+      };
+    });
+  let vps = (seg + 1) * zn,
+    n = strands.length,
+    pos = new Float32Array(n * vps * 3),
+    nor = new Float32Array(n * vps * 3),
+    col = new Float32Array(n * vps * 3),
+    rt = new Float32Array(n * vps * 3);
+  strands.forEach((s, k) => {
+    c0(s.P, seg, s.r0, pos, nor, k * vps);
+    for (let y = 0; y <= seg; y++) {
+      let f = Math.pow(y / seg, 0.7);
+      for (let m = 0; m < zn; m++) {
+        let o = (k * vps + y * zn + m) * 3;
+        ((col[o] = lerp(s.c0[0], s.c1[0], f)),
+          (col[o + 1] = lerp(s.c0[1], s.c1[1], f)),
+          (col[o + 2] = lerp(s.c0[2], s.c1[2], f)),
+          (rt[o] = s.root.x),
+          (rt[o + 1] = s.root.y),
+          (rt[o + 2] = s.root.z));
+      }
+    }
+  });
+  let geo = new BufferGeometry(),
+    pa = new BufferAttribute(pos, 3),
+    na = new BufferAttribute(nor, 3),
+    ra = new BufferAttribute(rt, 3);
+  for (let x of [pa, na, ra]) x.setUsage(qi.DynamicDrawUsage);
+  (geo.setAttribute("position", pa),
+    geo.setAttribute("normal", na),
+    geo.setAttribute("color", new BufferAttribute(col, 3)),
+    geo.setAttribute("aRoot", ra),
+    geo.setIndex(l_(n, seg)));
+  let mat = makeHairMaterial(0.42),
+    matNT = makeHairMaterial(0.42, { noTent: !0 });
+  // 그늘진 쪽에서도 회색으로 죽지 않고 하얀 솜털로 보이게 살짝 밝혀 둔다
+  for (let m of [mat, matNT]) m.emissive.setRGB(0.05, 0.045, 0.04);
+  let mesh = new Mesh(geo, mat);
+  ((mesh.frustumCulled = !1), (mesh.receiveShadow = !0), P.head.root.add(mesh));
+  ((P.vel = { strands, seg, vps, geo, mesh, mat, matNT, col, left: n, dk: 0 }), (P.brainTotal = n));
+}
+function velHide(V, k) {
+  let a = V.geo.attributes.position,
+    s = V.strands[k],
+    o = k * V.vps * 3;
+  for (let v = 0; v < V.vps; v++) ((a.array[o + v * 3] = s.root.x), (a.array[o + v * 3 + 1] = s.root.y), (a.array[o + v * 3 + 2] = s.root.z));
+  a.needsUpdate = !0;
+}
+function velShow(V, k) {
+  let s = V.strands[k];
+  (c0(s.P, V.seg, s.r0, V.geo.attributes.position.array, V.geo.attributes.normal.array, k * V.vps),
+    (V.geo.attributes.position.needsUpdate = !0),
+    (V.geo.attributes.normal.needsUpdate = !0));
+}
+// 집어 든 솜털 한 가닥만 따로 그리는 메시
+function velPartMesh(V, s) {
+  let vps = V.vps,
+    g = new BufferGeometry(),
+    rt = new Float32Array(vps * 3);
+  for (let f = 0; f < vps; f++) ((rt[f * 3] = s.root.x), (rt[f * 3 + 1] = s.root.y), (rt[f * 3 + 2] = s.root.z));
+  (g.setAttribute("position", new BufferAttribute(new Float32Array(vps * 3), 3)),
+    g.setAttribute("normal", new BufferAttribute(new Float32Array(vps * 3), 3)),
+    g.setAttribute("color", new BufferAttribute(V.col.slice(s.i * vps * 3, (s.i + 1) * vps * 3), 3)),
+    g.setAttribute("aRoot", new BufferAttribute(rt, 3)),
+    g.setIndex(l_(1, V.seg)));
+  let m = new Mesh(g, V.matNT);
+  return ((m.frustumCulled = !1), (m.userData.seg = V.seg), (m.userData.r0 = s.r0), updateStrandMesh(m, s.P), m);
+}
+// 머리가 꺼져 들어가면(dent) 솜털 뿌리도 같이 내려앉는다
+function updateVellus(P) {
+  if (!P || !P.vel || P.lobo) return;
+  let V = P.vel,
+    dk = P.head.mesh.morphTargetInfluences[MORPH_INDEX.dent] || 0;
+  if (Math.abs(dk - V.dk) < 0.002) return;
+  V.dk = dk;
+  let g = game.grab && game.grab.type === "brain" && !game.grab.popped ? game.grab : null,
+    ra = V.geo.attributes.aRoot;
+  for (let s of V.strands) {
+    if (s.plucked) continue;
+    scalpPoint(P, s.dir, s.root);
+    for (let k = 0; k < s.P.length; k += 3)
+      ((s.P[k] = s.root.x + s.Q[k]), (s.P[k + 1] = s.root.y + s.Q[k + 1]), (s.P[k + 2] = s.root.z + s.Q[k + 2]));
+    let o = s.i * V.vps * 3;
+    for (let v = 0; v < V.vps; v++) ((ra.array[o + v * 3] = s.root.x), (ra.array[o + v * 3 + 1] = s.root.y), (ra.array[o + v * 3 + 2] = s.root.z));
+    g && g.parts.some((q) => q.s === s) ? velHide(V, s.i) : velShow(V, s.i);
+  }
+  ra.needsUpdate = !0;
+}
+function enterVellus(P) {
+  ((P.head.skinMat.userData.u.uBumpOn.value = 0), chunkGeo(0), refreshShop());
+}
+// 굵은 털은 다른 솜털이 다 뽑힌 뒤에야 집힌다
+function velPickable(P, s) {
+  return !s.plucked && (!s.thick || P.vel.left === 1);
+}
+function bestVellus(P, minFace) {
+  let cam = P.head.root.worldToLocal(camera.position.clone()),
     best = null,
-    bestD = -1;
-  // 카메라 쪽 반구를 더 자주 고르되, 가끔은 뒤통수 쪽에도 솟게 한다
-  for (let tries = 0; tries < 60; tries++) {
-    let o = Math.acos(lerp(Math.cos(1.12), 1, Math.random())),
-      a = Math.random() < 0.75 ? camAz + (Math.random() * 2 - 1) * 1.7 : Math.random() * Math.PI * 2;
-    if ((n.set(Math.cos(a) * Math.sin(o), Math.cos(o), Math.sin(a) * Math.sin(o)).normalize(), n.y < 0.38))
-      continue;
-    let d = 1e9;
-    for (let q of i.bumps)
-      q && q !== b && (q.alive || q.k > 0.05) && (d = Math.min(d, Math.acos(clamp(q.dir.dot(n), -1, 1))));
-    for (let q of i.recentPits || []) d = Math.min(d, Math.acos(clamp(q.dot(n), -1, 1)) * 1.6);
-    if (d > 0.3) {
-      best = n.clone();
-      break;
-    }
-    d > bestD && ((bestD = d), (best = n.clone()));
+    bd = minFace;
+  for (let s of P.vel.strands) {
+    if (!velPickable(P, s)) continue;
+    let q = s.dir.dot(_vu.copy(cam).sub(s.root).normalize());
+    q > bd && ((bd = q), (best = s));
   }
-  ((b.dir = best),
-    (b.pos = best.clone().multiplyScalar(headRadius(best.x, best.y, best.z, i.F))),
-    (b.posD = scalpPoint(i, best, new Vector3())),
-    (b.amp = i.R.range(0.03, 0.044)),
-    (b.ph = i.R.range(0, Math.PI * 2)),
-    (b.sp = i.R.range(1.6, 2.6)),
-    (b.alive = !0),
-    (b.k = 1),
-    (b.rise = 0),
-    (b.respawnAt = 0),
-    i.brainSpawned++);
+  return best;
 }
-function initBumps(i) {
-  ((i.bumps = Array.from({ length: MAX_BUMPS }, (t, e) => ({ i: e, alive: !1, k: 0, dead: !0 }))),
-    (i.brainSpawned = 0),
-    (i.recentPits = []));
-  let n = Math.min(BRAIN_ACTIVE, i.brainTotal);
-  for (let t = 0; t < n; t++) ((i.bumps[t].dead = !1), spawnBump(i, i.bumps[t]), (i.bumps[t].rise = 1));
-  ((i.bumpRise = 0), (i.head.skinMat.userData.u.uBumpOn.value = 1));
-}
-function updateBumps(i, t) {
-  if (!i || !i.bumps) return;
-  let e = i.head.skinMat.userData.u;
-  if (game.state !== "brain" || i.brainPlucked >= i.brainTotal) {
-    e.uBumpOn.value = 0;
-    return;
-  }
-  i.bumpRise = Math.min(1, i.bumpRise + t / 1.3);
-  let n = easeOutCubic(i.bumpRise),
-    s = e.uBumps.value,
-    dentK = i.head.mesh.morphTargetInfluences[MORPH_INDEX.dent] || 0;
-  i.dentK !== dentK && ((i.dentK = dentK), i.bumps.forEach((o) => o.dir && scalpPoint(i, o.dir, o.posD)));
-  for (let r = 0; r < MAX_BUMPS; r++) {
-    let o = i.bumps[r];
-    if (!o || o.dead) {
-      s[r].w = 0;
-      continue;
+var VTOOLS = {
+  tweezers: { n: 1, ang: 0, wide: !1, Dmax: 0.095, th: 1.9, tentR: 0.07, tentK: 0.24, sq: 0 },
+  clamp: { n: 3, ang: 0.32, wide: !1, Dmax: 0.095, th: 2, tentR: 0.11, tentK: 0.25, sq: 0.3 },
+  tape: { n: 10, ang: 0.42, wide: !0, Dmax: 0.098, th: 2.1, tentR: 0.18, tentK: 0.27, sq: 1 },
+  glove: { n: 20, ang: 0.72, wide: !0, Dmax: 0.1, th: 2.2, tentR: 0.3, tentK: 0.28, sq: 0.14 },
+  rake: { n: 46, ang: 1.15, wide: !0, Dmax: 0.105, th: 2.3, tentR: 0.55, tentK: 0.27, sq: 0.35 },
+};
+function pickVellus(sx, sy) {
+  let P = game.cur,
+    V = P.vel;
+  P.head.root.updateMatrixWorld();
+  let M = P.head.root.matrixWorld,
+    cam = P.head.root.worldToLocal(camera.position.clone()),
+    A = {},
+    B = {},
+    best = null,
+    bd = 1 / 0;
+  for (let s of V.strands) {
+    if (!velPickable(P, s)) continue;
+    let r = s.root;
+    if (s.dir.x * (cam.x - r.x) + s.dir.y * (cam.y - r.y) + s.dir.z * (cam.z - r.z) < 0) continue;
+    toScreen(_vu.set(s.P[0], s.P[1], s.P[2]).applyMatrix4(M), A);
+    for (let k = 1; k <= V.seg; k++) {
+      toScreen(_vu.set(s.P[k * 3], s.P[k * 3 + 1], s.P[k * 3 + 2]).applyMatrix4(M), B);
+      let [dd] = segDist2D(sx, sy, A.x, A.y, B.x, B.y);
+      (dd < bd && ((bd = dd), (best = s)), (A.x = B.x), (A.y = B.y));
     }
-    if (!o.alive && o.k <= 0 && o.respawnAt && game.time >= o.respawnAt) {
-      if (i.brainSpawned < i.brainTotal) spawnBump(i, o);
-      else ((o.dead = !0), (o.respawnAt = 0));
+  }
+  if (best && bd < grabRadiusPx() * 1.3) return best;
+  // 넓은 도구는 털을 정확히 짚지 않아도 짚은 두피 둘레에서 찾는다
+  let T = VTOOLS[activeTool()];
+  if (T && T.ang > 0) {
+    let hit = raycastHead(sx, sy);
+    if (hit) {
+      let c = hit.p.clone().normalize(),
+        bq = Math.cos(T.ang),
+        b2 = null;
+      for (let s of V.strands) {
+        if (!velPickable(P, s)) continue;
+        let q = s.dir.dot(c);
+        q > bq && ((bq = q), (b2 = s));
+      }
+      return b2;
     }
-    ((o.k = o.alive ? 1 : Math.max(0, o.k - t / 0.15)), (o.rise = Math.min(1, (o.rise || 0) + t / 0.7)));
-    let a = 0.62 + 0.38 * (0.5 + 0.5 * Math.sin(game.time * o.sp + o.ph)),
-      l = game.grab && game.grab.bump === o ? 1 : a;
-    s[r].set(o.pos.x, o.pos.y, o.pos.z, o.amp * n * l * o.k * easeOutCubic(o.rise));
   }
-  e.uBumpOn.value = 1;
+  return null;
 }
-function pickBump(i, t) {
-  let e = game.cur;
-  e.head.root.updateMatrixWorld();
-  let n = e.head.root.worldToLocal(camera.position.clone()),
-    s = raycastScalp(i, t),
-    r = null,
-    o = 1 / 0,
-    a = {};
-  for (let l of e.bumps) {
-    if (!l.alive || l.dir.dot(_n.copy(n).sub(l.posD)) <= 0) continue;
-    let c;
-    (s
-      ? (c = s.distanceTo(l.posD) / 0.34)
-      : (toScreen(e.head.root.localToWorld(_n.copy(l.posD)), a),
-        (c = Math.hypot(a.x - i, a.y - t) / (grabRadiusPx() * 1.4))),
-      c < 1 && c < o && ((o = c), (r = l)));
+function grabVellus(v0, sx, sy) {
+  let P = game.cur,
+    V = P.vel,
+    tool = activeTool(),
+    T = VTOOLS[tool],
+    thickPull = v0.thick;
+  P.head.root.updateMatrixWorld();
+  let cam = P.head.root.worldToLocal(camera.position.clone()),
+    hit = T.wide ? raycastHead(sx, sy) : null,
+    cdir = (hit ? hit.p : v0.root).clone().normalize(),
+    d = hit ? hit.n.clone() : v0.dir.clone(),
+    gripHead = hit
+      ? hit.p.clone().addScaledVector(d, tool === "tape" ? 0.012 : 0.03)
+      : new Vector3(v0.P[v0.kg * 3], v0.P[v0.kg * 3 + 1], v0.P[v0.kg * 3 + 2]);
+  (ks.setFromMatrixColumn(camera.matrixWorld, 0),
+    P.head.root.getWorldQuaternion(fs).invert(),
+    ks.applyQuaternion(fs).addScaledVector(d, -ks.dot(d)).normalize(),
+    Cc.crossVectors(d, ks));
+  let sel = [v0];
+  if (T.n > 1 && !thickPull) {
+    let cs = Math.cos(T.ang),
+      c2 = T.wide ? cdir : v0.dir,
+      cand = [];
+    for (let s of V.strands) {
+      if (s === v0 || s.plucked || s.thick) continue;
+      let q = s.dir.dot(c2);
+      if (q < cs) continue;
+      // 머리 뒤편으로 넘어간 털은 줄이 머리를 뚫고 지나가니 뺀다
+      if (s.dir.x * (cam.x - s.root.x) + s.dir.y * (cam.y - s.root.y) + s.dir.z * (cam.z - s.root.z) < 0) continue;
+      cand.push({ s, q });
+    }
+    cand.sort((a, b) => b.q - a.q);
+    for (let c of cand) {
+      if (sel.length >= T.n) break;
+      sel.push(c.s);
+    }
   }
-  return r;
+  let parts = sel.map((s) => {
+    let at = new Vector3(s.P[s.kg * 3], s.P[s.kg * 3 + 1], s.P[s.kg * 3 + 2]),
+      b = at.clone().sub(gripHead),
+      off =
+        tool === "tweezers"
+          ? new Vector3()
+          : tool === "tape"
+            ? ks
+                .clone()
+                .multiplyScalar(clamp(b.dot(ks), -0.16, 0.16))
+                .addScaledVector(Cc, clamp(b.dot(Cc), -0.07, 0.07))
+                .addScaledVector(d, -0.004)
+            : b.multiplyScalar(T.sq),
+      mesh = velPartMesh(V, s),
+      tube = new Tube(VEL_TUBE, 7, nerveMat),
+      bulb = new Mesh(bulbGeo, rootTintMat(1)),
+      Lk = 0;
+    for (let k = 1; k <= s.kg; k++)
+      Lk += Math.hypot(s.P[k * 3] - s.P[k * 3 - 3], s.P[k * 3 + 1] - s.P[k * 3 - 2], s.P[k * 3 + 2] - s.P[k * 3 - 1]);
+    ((tube.mesh.visible = !1), (bulb.visible = !1));
+    (P.head.root.add(mesh), P.head.root.add(tube.mesh), P.head.root.add(bulb), velHide(V, s.i));
+    return {
+      s,
+      off,
+      mesh,
+      tube,
+      bulb,
+      Lk,
+      flat: new Float32Array(s.P.length),
+      poreT: s.root.clone(),
+      root2: s.root.clone(),
+      dir: new Vector3(),
+      stretch: 0,
+      pts: Array.from({ length: VEL_TUBE }, () => new Vector3()),
+      ups: Array.from({ length: VEL_TUBE }, () => new Vector3()),
+    };
+  });
+  let g = {
+    type: "brain",
+    tool,
+    parts,
+    sx0: sx,
+    sy0: sy,
+    sx,
+    sy,
+    popped: !1,
+    th: pullThresholdPx() * T.th * (thickPull ? 1.6 : 1),
+    tension: 0,
+    gripHead,
+    normalHead: d.clone(),
+    ta: ks.clone(),
+    tb: Cc.clone(),
+    D: T.Dmax * (thickPull ? 1.5 : 1),
+    tentK: T.tentK * (thickPull ? 1.3 : 1),
+    thickPull,
+  };
+  // 살갗은 집힌 털들의 뿌리 가운데를 중심으로 들린다
+  let c = new Vector3();
+  for (let q of parts) c.add(q.s.root);
+  (c.multiplyScalar(1 / parts.length),
+    TENT.uTentC.value.copy(c),
+    (TENT.uTentR.value = T.tentR * (thickPull ? 1.4 : 1)),
+    beginGrab(g));
+  if (tool === "tape") {
+    let m = makeTapeModel();
+    (scene.add(m), (g.tapeObj = m), P.head.root.updateMatrixWorld());
+    let y = P.head.root.getWorldQuaternion(new Quaternion()),
+      v = g.ta.clone().applyQuaternion(y),
+      n = g.normalHead.clone().applyQuaternion(y),
+      b = n.clone().cross(v);
+    (m.quaternion.setFromRotationMatrix(I0.makeBasis(v, b, n)), m.position.copy(g.gripW), sound.play("soft", g.pan, 0.7));
+  } else
+    tool === "clamp"
+      ? sound.play("clack", g.pan, 0.45)
+      : tool === "glove"
+        ? (sound.play("gloveGrab", g.pan, 0.9), (P.ctl.flinch = Math.max(P.ctl.flinch, 0.4)))
+        : tool === "rake" && (sound.play("rakeGrab", g.pan, 0.9), (P.ctl.flinch = Math.max(P.ctl.flinch, 0.55)));
+  pullVellus(g, P);
+}
+var _vg = new Vector3(),
+  _vp = new Vector3(),
+  _vk = new Vector3(),
+  _vq = new Quaternion(),
+  _vperp = new Vector3();
+// 당기는 동안: 털은 집힌 대로 따라오고, 모공과 털뿌리 사이로 신경 줄이 늘어난다
+function pullVellus(g, P) {
+  let D = TENT.uTentD.value,
+    A = TENT.uTentA.value,
+    C = TENT.uTentC.value,
+    R2 = TENT.uTentR.value * TENT.uTentR.value,
+    seg = P.vel.seg;
+  P.head.root.worldToLocal(_vg.copy(g.gripW));
+  for (let q of g.parts) {
+    let s = q.s,
+      gp = _vp.copy(_vg).add(q.off),
+      pore = q.poreT.copy(s.root).addScaledVector(D, A * Math.exp(-s.root.distanceToSquared(C) / R2)),
+      dir = q.dir.copy(gp).sub(pore),
+      dist = dir.length();
+    dist > 1e-6 ? dir.multiplyScalar(1 / dist) : dir.copy(s.dir);
+    let out = Math.max(0, dist - q.Lk),
+      root2 = q.root2;
+    ((q.stretch = out), out > 0 ? root2.copy(gp).addScaledVector(dir, -q.Lk) : root2.copy(pore));
+    // 털: 원래 꼴(뿌리→집힌 점)을 지금 당기는 방향으로 돌려 세운다
+    (_vk.set(s.Q[s.kg * 3], s.Q[s.kg * 3 + 1], s.Q[s.kg * 3 + 2]).normalize(), _vq.setFromUnitVectors(_vk, dir));
+    let f = q.flat;
+    for (let k = 0; k <= seg; k++)
+      (_vu.set(s.Q[k * 3], s.Q[k * 3 + 1], s.Q[k * 3 + 2]).applyQuaternion(_vq).add(root2),
+        (f[k * 3] = _vu.x),
+        (f[k * 3 + 1] = _vu.y),
+        (f[k * 3 + 2] = _vu.z));
+    updateStrandMesh(q.mesh, f);
+    if (out > 0.003) {
+      ((q.tube.mesh.visible = !0), (q.bulb.visible = !0));
+      _vperp.crossVectors(dir, Math.abs(dir.y) < 0.9 ? _vu.set(0, 1, 0) : _vu.set(1, 0, 0)).normalize();
+      for (let k = 0; k < VEL_TUBE; k++) (q.pts[k].lerpVectors(pore, root2, k / (VEL_TUBE - 1)), q.ups[k].copy(_vperp));
+      // 늘어날수록 가늘어지고, 모공 쪽은 살짝 벌어져 있다
+      let r = lerp(0.0095, 0.0048, clamp(out / 0.45)) * (s.thick ? 1.45 : 1),
+        rf = (t) => r * (1 + 0.8 * Math.pow(1 - t, 8));
+      (q.tube.update(q.pts, q.ups, rf, rf),
+        q.bulb.position.copy(root2),
+        q.bulb.quaternion.setFromUnitVectors(_vu.set(0, 1, 0), dir),
+        q.bulb.scale.set(0.0072, 0.011, 0.0072).multiplyScalar(s.thick ? 1.4 : 1));
+    } else ((q.tube.mesh.visible = !1), (q.bulb.visible = !1));
+  }
+  // 핀셋·집게 몸통을 당기는 방향으로 눕히는 데 쓴다(줄을 가리지 않게)
+  (g.pcW || (g.pcW = new Vector3())).copy(g.parts[0].dir).transformDirection(P.head.root.matrixWorld);
+}
+// 다 뽑기 전에 놓으면 솜털은 제자리로 돌아간다
+function unpullVellus(g, P) {
+  for (let q of g.parts)
+    (q.mesh.removeFromParent(),
+      q.mesh.geometry.dispose(),
+      q.tube.mesh.removeFromParent(),
+      q.tube.geo.dispose(),
+      q.bulb.removeFromParent(),
+      q.s.plucked || velShow(P.vel, q.s.i));
+  g.tapeObj && (disposeObj(g.tapeObj), sound.play("soft", g.pan, 0.4));
+}
+var _vside = new Vector3(),
+  _vdn = new Vector3(),
+  _vh = new Vector3(),
+  _vdir = new Vector3(),
+  _vb1 = new Vector3(),
+  _vb2 = new Vector3(),
+  _vw = new Vector3();
+// 뽑아 든 뒤: 털은 집힌 점에 매달리고, 그 아래로 신경 줄과 뇌 조각이 늘어져 흔들린다
+function hangVellus(g, dt) {
+  let ev = g.lastX !== void 0 ? (g.carry.position.x - g.lastX) / Math.max(dt, 0.001) : 0;
+  ((g.sw = damp(g.sw || 0, clamp(-ev * 1.5, -0.6, 0.6), 8, dt)),
+    g.carry.updateMatrixWorld(),
+    fs.copy(g.carry.quaternion).invert(),
+    Ur.copy(A0).applyQuaternion(fs),
+    _vside.set(1, 0, 0).applyQuaternion(camera.quaternion).applyQuaternion(fs));
+  let bottom = -1e9;
+  for (let q of g.parts) {
+    let H = q.hang,
+      S = H.S,
+      seg = S.length - 1;
+    H.t += dt;
+    let a = easeOutCubic(clamp(H.t / 0.5)),
+      sw = g.sw + 0.07 * Math.sin(game.time * 2.3 + H.ph) * a,
+      down = _vdn.copy(Ur).multiplyScalar(Math.cos(sw)).addScaledVector(_vside, Math.sin(sw)).normalize();
+    // 털: 집힌 점을 기준으로 뿌리 쪽이 아래로 돌아간다
+    (H.qR.setFromUnitVectors(H.rootC, down), H.qa.identity().slerp(H.qR, a));
+    for (let k = 0; k <= seg; k++) k === H.kg ? S[k].copy(H.base) : S[k].copy(H.Q[k]).applyQuaternion(H.qa).add(H.base);
+    let f = H.flat;
+    for (let k = 0; k <= seg; k++) ((f[k * 3] = S[k].x), (f[k * 3 + 1] = S[k].y), (f[k * 3 + 2] = S[k].z));
+    updateStrandMesh(q.mesh, f);
+    let root = S[0],
+      hd = _vh.copy(S[0]).sub(S[1]).normalize();
+    // 신경 줄: 처음엔 머리 쪽(뽑혀 나온 방향)을 향했다가 아래로 늘어진다
+    _vdir.copy(H.thr0).lerp(down, a).normalize();
+    let L = H.Lt;
+    (_vb1.copy(root).addScaledVector(hd, L * 0.3), _vb2.copy(root).addScaledVector(_vdir, L));
+    _vperp.crossVectors(_vdir, _vside).normalize();
+    _vperp.lengthSq() < 0.5 && _vperp.crossVectors(_vdir, _vu.set(0, 0, 1)).normalize();
+    for (let k = 0; k < VEL_TUBE; k++) {
+      let t = k / (VEL_TUBE - 1),
+        u = 1 - t;
+      (q.pts[k]
+        .copy(root)
+        .multiplyScalar(u * u)
+        .addScaledVector(_vb1, 2 * u * t)
+        .addScaledVector(_vb2, t * t)
+        .addScaledVector(_vside, Math.sin(t * Math.PI) * 0.0015 * Math.sin(game.time * 3.1 + H.ph)),
+        q.ups[k].copy(_vperp));
+    }
+    let r = H.r,
+      rf = (t) => r * (1 + 0.5 * Math.pow(1 - t, 8) + 0.6 * Math.pow(t, 10));
+    q.tube.update(q.pts, q.ups, rf, rf);
+    (q.bulb.position.copy(root), q.bulb.quaternion.setFromUnitVectors(_vu.set(0, 1, 0), hd));
+    (q.bead.position.copy(_vb2).addScaledVector(_vdir, H.rb * 0.75), (q.bead.rotation.z += dt * 0.4));
+    bottom = Math.max(bottom, toScreen(g.carry.localToWorld(_vw.copy(q.bead.position).addScaledVector(Ur, H.rb))).y);
+  }
+  // 늘어진 줄이 화면 아래로 빠지지 않게 들고 있는 높이를 올린다
+  let c = innerHeight - (game.toolbarOn ? 112 : 18);
+  (bottom > c && (g.raise = (g.raise || 0) + (bottom - c) * 0.35),
+    (g.raise = clamp(g.raise || 0, -innerHeight * 0.5, Math.max(0, g.sy - 50))));
 }
 var pointer = {
   x: 0,
@@ -12954,9 +13332,9 @@ function tryGrab(i, t) {
       // 갈퀴는 넓은 도구라 가닥을 정확히 짚지 않아도 머리를 짚으면 그 둘레를 긁는다
       !n && game.tool === "rake" && (n = rakeFallbackPick(i, t));
       if (n) return grabHair(n, i, t);
-    } else if (e.brainPlucked < e.brainTotal && e.bumps) {
-      let n = pickBump(i, t);
-      if (n) return grabBrain(n, i, t);
+    } else if (e.brainPlucked < e.brainTotal && e.vel) {
+      let n = pickVellus(i, t);
+      if (n) return grabVellus(n, i, t);
     }
     game.rot = {
       lastX: i,
@@ -13116,23 +13494,6 @@ function raycastHead(i, t) {
     }
   );
 }
-function grabBrain(i, t, e) {
-  let n = i.posD.clone().addScaledVector(i.dir, i.amp * 0.9),
-    s = {
-      type: "brain",
-      bump: i,
-      sx0: t,
-      sy0: e,
-      sx: t,
-      sy: e,
-      popped: !1,
-      th: pullThresholdPx() * 1.5,
-      tension: 0,
-      gripHead: n,
-      normalHead: i.dir.clone(),
-    };
-  (TENT.uTentC.value.copy(i.pos), (TENT.uTentR.value = 0.075), beginGrab(s));
-}
 function beginGrab(i) {
   let t = game.cur;
   ((game.grab = i),
@@ -13165,22 +13526,7 @@ function updateGrab(i) {
       t.carry.position.copy(toolTip.tip),
       t.type === "hair"
         ? (t.tool === "tape" && t.carry.quaternion.slerp(t.showQ, 1 - Math.exp(-i * 4)), hangStrands(t, i))
-        : ((t.carry.rotation.z = damp(
-            t.carry.rotation.z,
-            clamp((m.x - ((p = t.lastX) != null ? p : m.x)) * 40, -0.6, 0.6),
-            6,
-            i,
-          )),
-          t.carry.updateMatrixWorld(),
-          Ur.copy(A0).applyQuaternion(fs.copy(t.carry.quaternion).invert()),
-          layoutSlips(
-            t,
-            t.slips.map((y) => ({
-              sl: y,
-              anchor: y.anchor,
-              out: Ur,
-            })),
-          )),
+        : (t.tapeObj && t.showQ && t.carry.quaternion.slerp(t.showQ, 1 - Math.exp(-i * 4)), hangVellus(t, i)),
       (t.lastX = t.carry.position.x));
     return;
   }
@@ -13196,17 +13542,17 @@ function updateGrab(i) {
     Pc.set(0, 0, 0)
       .addScaledVector(Fc, n * a)
       .addScaledVector(S_, -s * a),
-    r > 1 ? Pc.normalize().addScaledVector(Bd, 0.5).normalize() : Pc.copy(Bd));
+    r > 1 ? Pc.normalize().addScaledVector(Bd, t.type === "brain" ? 0.22 : 0.5).normalize() : Pc.copy(Bd));
   let l = t.type === "brain",
     c = l ? null : TOOLS[t.tool],
-    u = (l ? 0.024 : c.Dmax * (t.willItem ? 1.35 : 1)) * (1 - Math.exp(-2.3 * o));
+    u = (l ? t.D : c.Dmax * (t.willItem ? 1.35 : 1)) * (1 - Math.exp((l ? -1.7 : -2.3) * o));
   if (
     (t.gripW.copy(t.grip0W).addScaledVector(Pc, u),
     toolTip.tip.copy(t.gripW),
     e.head.root.getWorldQuaternion(fs).invert(),
     TENT.uTentD.value.copy(Pc).applyQuaternion(fs).normalize(),
-    (TENT.uTentA.value = (u / HEAD_SCALE) * (l ? 0.7 : c.tentK * (t.willItem ? 1.3 : 1))),
-    !l && (bendStrands(t, e), t.tapeObj))
+    (TENT.uTentA.value = (u / HEAD_SCALE) * (l ? t.tentK : c.tentK * (t.willItem ? 1.3 : 1))),
+    (l ? pullVellus(t, e) : bendStrands(t, e), t.tapeObj))
   ) {
     (t.tapeObj.position.copy(t.gripW), t.tapeObj.rotation.set(0, 0, 0), e.head.root.getWorldQuaternion(fs));
     let x = _n.copy(t.ta).applyQuaternion(fs),
@@ -13316,13 +13662,10 @@ function hangStrands(i, t) {
     let h = Ew.copy(l[0]).sub(l[1]).normalize();
     if (
       (i.clump
-        ? (_bp.copy(l[0]).addScaledVector(h, 8e-4),
-          _bq.setFromUnitVectors(_n.set(0, 1, 0), h),
-          i.bulbs.setMatrixAt(n.ci, _bm.compose(_bp, _bq, _bs)))
-        : (n.bulb.position.copy(l[0]).addScaledVector(h, 8e-4),
-          n.bulb.quaternion.setFromUnitVectors(_n.set(0, 1, 0), h)),
+        ? (_bq.setFromUnitVectors(_n.set(0, 1, 0), h), placeRootInstances(i, n, l[0], h, _bq))
+        : (n.bulb.position.copy(l[0]), n.bulb.quaternion.setFromUnitVectors(_n.set(0, 1, 0), h)),
       n.slip &&
-        ((n.rootEnd = (n.rootEnd || new Vector3()).copy(l[0])),
+        ((n.rootEnd = (n.rootEnd || new Vector3()).copy(l[0]).addScaledVector(h, n.rk ? rootExtent(n.rk) : 0)),
         (n.outDir = (n.outDir || new Vector3()).copy(h))),
       n.it)
     ) {
@@ -13333,7 +13676,11 @@ function hangStrands(i, t) {
       u.g.lookAt(f);
     }
   }
-  i.clump && (clumpFlush(i.clump), (i.bulbs.instanceMatrix.needsUpdate = !0));
+  i.clump &&
+    (clumpFlush(i.clump),
+    (i.bulbs.instanceMatrix.needsUpdate = !0),
+    i.tails && (i.tails.instanceMatrix.needsUpdate = !0),
+    i.beadsIM && (i.beadsIM.instanceMatrix.needsUpdate = !0));
   layoutSlips(
     i,
     i.parts
@@ -13448,6 +13795,110 @@ function attachSlip(i, t, e, n) {
     s
   );
 }
+// ───────── 모근 ─────────
+// 머리카락이 얼마 안 남을수록 뽑혀 나오는 모근이 길어지고 분홍빛이 돈다.
+// 막바지 가닥들은 그 끝에 작은 뇌 알갱이가 이미 붙어 나온다(뒤의 솜털 단계를 미리 알려 주는 셈).
+var nerveMat = new MeshPhysicalMaterial({
+  color: 14713487,
+  roughness: 0.3,
+  clearcoat: 1,
+  clearcoatRoughness: 0.12,
+  sheen: 0.35,
+  sheenColor: 16761548,
+});
+nerveMat.userData.shared = !0;
+var tailGeo = new CylinderGeometry(1, 0.6, 1, 7, 2);
+tailGeo.translate(0, 0.5, 0);
+tailGeo.userData.shared = !0;
+var rootTintMats = [];
+function rootTintMat(k) {
+  let j = Math.round(clamp(k) * 5);
+  if (!rootTintMats[j]) {
+    let m = new MeshStandardMaterial({
+      color: new Color(15985118).lerp(new Color(15177122), j / 5),
+      roughness: 0.3,
+      transparent: !0,
+      opacity: 0.95,
+    });
+    ((m.userData.shared = !0), (rootTintMats[j] = m));
+  }
+  return rootTintMats[j];
+}
+// 뇌 조각 모양은 몇 개만 미리 빚어 두고 돌려 쓴다(한 번에 수십 개를 뽑아도 끊기지 않게)
+var chunkGeos = null;
+function chunkGeo(j) {
+  if (!chunkGeos) {
+    chunkGeos = [];
+    for (let k = 0; k < 8; k++) {
+      let m = makeBrainChunk(4271 + k * 131, 1, 10);
+      ((m.geometry.userData.shared = !0), chunkGeos.push(m.geometry));
+    }
+  }
+  return chunkGeos[(j === void 0 ? Math.floor(Math.random() * 8) : j) % 8];
+}
+// lp: 이 가닥을 뽑은 뒤 뽑힌 비율
+function rootLook(lp, canBead, noTail) {
+  let k = smoothstep(0.5, 0.97, lp),
+    by = 0.0016 * (1 + 0.55 * k),
+    L = !noTail && k > 0.06 ? 0.0105 * Math.pow(k, 1.35) : 0,
+    bead = !noTail && canBead && lp > 0.84 && Math.random() < 0.15 + 0.85 * smoothstep(0.84, 0.985, lp);
+  return { k, by, L, bead, rb: bead ? 0.0016 + 0.001 * Math.random() : 0 };
+}
+// 모근 묶음: 원점이 가닥 뿌리 끝, +y가 가닥 바깥(뿌리 쪽) 방향
+function makeRoot(rk) {
+  let g = new Group(),
+    b = new Mesh(bulbGeo, rk.k > 0.04 ? rootTintMat(rk.k) : bulbMat),
+    w = 0.0011 * (1 + 0.2 * rk.k);
+  (b.scale.set(w, rk.by, w), (b.position.y = 8e-4), g.add(b));
+  let y = 8e-4 + rk.by * 0.85;
+  if (rk.L > 0) {
+    let t = new Mesh(tailGeo, nerveMat);
+    (t.scale.set(4.2e-4, rk.L, 4.2e-4), (t.position.y = y), g.add(t), (y += rk.L));
+  }
+  if (rk.bead) {
+    let m = new Mesh(chunkGeo(), brainMaterial());
+    (m.scale.setScalar(rk.rb),
+      (m.position.y = y + rk.rb * 0.7),
+      m.rotation.set(Math.random() * 6, Math.random() * 6, Math.random() * 6),
+      g.add(m));
+  }
+  return g;
+}
+// 갈퀴로 한꺼번에 뽑을 때는 모근·꼬리·알갱이를 인스턴스로 그린다
+var _rootPink = new Color(0.97, 0.6, 0.66),
+  _rs = new Vector3(),
+  _rp = new Vector3(),
+  _rm = new Matrix4();
+function rootInstances(i, e) {
+  let nt = 0,
+    nb = 0;
+  for (let u of i.parts) ((u.ti = u.rk.L > 0 ? nt++ : -1), (u.bi = u.rk.bead ? nb++ : -1));
+  let col = new Color();
+  for (let u of i.parts) i.bulbs.setColorAt(u.ci, col.setRGB(1, 1, 1).lerp(_rootPink, u.rk.k));
+  i.bulbs.instanceColor && (i.bulbs.instanceColor.needsUpdate = !0);
+  nt && ((i.tails = new qi.InstancedMesh(tailGeo, nerveMat, nt)), (i.tails.frustumCulled = !1), e.add(i.tails));
+  nb &&
+    ((i.beadsIM = new qi.InstancedMesh(chunkGeo(0), brainMaterial(), nb)),
+    (i.beadsIM.frustumCulled = !1),
+    e.add(i.beadsIM));
+}
+function placeRootInstances(i, n, p0, h, q) {
+  let rk = n.rk,
+    w = 0.0011 * (1 + 0.2 * rk.k);
+  (_rp.copy(p0).addScaledVector(h, 8e-4), i.bulbs.setMatrixAt(n.ci, _rm.compose(_rp, q, _rs.set(w, rk.by, w))));
+  let y = 8e-4 + rk.by * 0.85;
+  (n.ti >= 0 &&
+    (_rp.copy(p0).addScaledVector(h, y), i.tails.setMatrixAt(n.ti, _rm.compose(_rp, q, _rs.set(4.2e-4, rk.L, 4.2e-4)))),
+    (y += rk.L),
+    n.bi >= 0 &&
+      (_rp.copy(p0).addScaledVector(h, y + rk.rb * 0.7),
+      i.beadsIM.setMatrixAt(n.bi, _rm.compose(_rp, q, _rs.setScalar(rk.rb)))));
+}
+// 모근 끝(꼬리·알갱이 포함)까지의 길이: 쪽지는 그 아래에 매단다
+function rootExtent(rk) {
+  let y = 8e-4 + rk.by * (rk.L > 0 ? 0.85 : 1.7) + rk.L;
+  return rk.bead ? y + rk.rb * 1.5 : y;
+}
 var bulbGeo = new SphereGeometry(1, 10, 8),
   bulbMat = new MeshStandardMaterial({
     color: 15985118,
@@ -13492,9 +13943,12 @@ function popGrab() {
   ) {
     let s = t.hair.seg,
       r = [];
+    let beads = 0;
     for (let u of i.parts) {
       let d = u.st;
       ((d.plucked = !0), t.plucked++, r.push(d.root));
+      u.rk = rootLook(t.plucked / t.total, beads < 6, u.item);
+      u.rk.bead && beads++;
       i.clump || (u.mesh.removeFromParent(), e.add(u.mesh), (u.mesh.userData.r0 = t.hair.r0 * HEAD_SCALE));
       let f = u.bent,
         p = [];
@@ -13505,10 +13959,7 @@ function popGrab() {
         t: 0,
         flat: new Float32Array((s + 1) * 3),
       };
-      if (!i.clump) {
-        let x = new Mesh(bulbGeo, bulbMat);
-        (x.scale.set(0.0011, 0.0016, 0.0011), e.add(x), (u.bulb = x));
-      }
+      i.clump || ((u.bulb = makeRoot(u.rk)), e.add(u.bulb));
       if (u.item) {
         t.itemSet.delete(d.i);
         let g = t.plucked / t.total,
@@ -13533,7 +13984,8 @@ function popGrab() {
       (i.clump.r0 = t.hair.r0 * HEAD_SCALE),
       (i.bulbs = new qi.InstancedMesh(bulbGeo, bulbMat, i.parts.length)),
       (i.bulbs.frustumCulled = !1),
-      e.add(i.bulbs));
+      e.add(i.bulbs),
+      rootInstances(i, e));
     t.head.markDots(r, 0, 0.0065, 0.55);
     let o = i.tool === "tweezers" ? 1 : i.tool === "clamp" ? 2 : i.tool === "tape" ? 3 : i.tool === "rake" ? 5 : 4,
       a = i.parts.filter((u) => !u.item).slice(0, o),
@@ -13565,50 +14017,75 @@ function popGrab() {
     // 다음 프레임을 기다리지 않고 바로 들고 있는 자리 기준으로 그려 둔다(한 프레임 튀는 것 방지)
     hangStrands(i, 0);
   } else {
-    (t.brainPlucked++,
-      i.bump && ((i.bump.alive = !1), (i.bump.respawnAt = game.time + 0.35 + Math.random() * 0.6)));
-    // 뇌 조각만 나온다(쪽지·물건 없음)
-    let s = 0.03 + Math.random() * 0.016,
-      r = makeBrainChunk(t.seed + t.brainPlucked * 31, s, 16);
-    (r.position.set(0, -s * HEAD_SCALE * 0.6, 0),
-      r.rotation.set(Math.random() * 6, Math.random() * 6, Math.random() * 6),
-      e.add(r),
-      r.scale.setScalar(HEAD_SCALE * 0.3),
-      game.emerging.push({
-        obj: r,
+    // 솜털: 신경 줄째 모공에서 빠져나오고, 줄 끝에 뇌 조각이 매달려 있다
+    let V = t.vel,
+      seg = V.seg,
+      many = i.parts.length > 1;
+    for (let q of i.parts) {
+      let s = q.s;
+      s.plucked || ((s.plucked = !0), V.left--, t.brainPlucked++);
+      (q.mesh.removeFromParent(), e.add(q.mesh), (q.mesh.userData.r0 = s.r0 * HEAD_SCALE));
+      (q.tube.mesh.removeFromParent(), e.add(q.tube.mesh), (q.tube.mesh.visible = !0));
+      (q.bulb.removeFromParent(), e.add(q.bulb), (q.bulb.visible = !0), q.bulb.scale.set(0.0072, 0.011, 0.0072).multiplyScalar(HEAD_SCALE * (s.thick ? 1.4 : 1)));
+      let S = [];
+      for (let k = 0; k <= seg; k++) S.push(new Vector3(q.flat[k * 3], q.flat[k * 3 + 1], q.flat[k * 3 + 2]).applyMatrix4(n));
+      let base = S[s.kg].clone(),
+        Q = S.map((v) => v.clone().sub(base)),
+        root = S[0],
+        pore = q.poreT.clone().applyMatrix4(n),
+        thr0 = pore.clone().sub(root),
+        d0 = thr0.length();
+      d0 > 1e-6 ? thr0.multiplyScalar(1 / d0) : thr0.copy(Q[0]).normalize();
+      let rb = (s.thick ? 0.0088 : 0.0046) * (many ? 0.8 : 1) * (0.85 + Math.random() * 0.3),
+        bead = new Mesh(chunkGeo(), brainMaterial());
+      (bead.rotation.set(Math.random() * 6, Math.random() * 6, Math.random() * 6),
+        bead.scale.setScalar(rb * 0.3),
+        e.add(bead),
+        game.emerging.push({ obj: bead, t: 0, to: rb }),
+        (q.bead = bead));
+      q.hang = {
+        S,
+        Q,
+        base,
+        kg: s.kg,
         t: 0,
-        to: HEAD_SCALE,
-      }),
-      t.head.markDots([i.gripHead], 1, 0.026, 1),
-      i.bump && (t.recentPits.push(i.bump.dir.clone()), t.recentPits.length > 4 && t.recentPits.shift()));
+        ph: Math.random() * 6,
+        rootC: Q[0].lengthSq() > 1e-12 ? Q[0].clone().normalize() : A0.clone(),
+        qR: new Quaternion(),
+        qa: new Quaternion(),
+        thr0,
+        // 모공에서 빠져나오며 조금 더 딸려 나온다
+        Lt: Math.max(d0, 0.01) + (s.thick ? 0.03 : 0.012) + Math.random() * 0.006,
+        r: (s.thick ? 0.0012 : 0.00085) * (many ? 0.85 : 1),
+        rb,
+        flat: new Float32Array((seg + 1) * 3),
+      };
+      t.head.markDots([s.root], 1, s.thick ? 0.032 : 0.017, 0.9);
+    }
+    // 끊어지는 끈적한 실: 첫 가닥의 모공에서
     let a = new Tube(10, 6, gooMat);
     (scene.add(a.mesh),
       (game.goo = {
         tube: a,
-        pHead: i.gripHead.clone(),
+        pHead: i.parts[0].poreT.clone(),
         carry: e,
         t: 0,
         P: t,
-        pts: Array.from(
-          {
-            length: 10,
-          },
-          () => new Vector3(),
-        ),
-        ups: Array.from(
-          {
-            length: 10,
-          },
-          () => new Vector3(0, 0, 1),
-        ),
-      }),
-      sound.play("squelch", i.pan, 0.9),
-      (t.ctl.glitch = 0.9),
-      (t.ctl.headJerk = 1.1),
+        pts: Array.from({ length: 10 }, () => new Vector3()),
+        ups: Array.from({ length: 10 }, () => new Vector3(0, 0, 1)),
+      }));
+    let c = i.parts.length;
+    (sound.play("squelch", i.pan, i.thickPull ? 1 : 0.85),
+      c > 1 && sound.pops(Math.min(12, c), i.pan, 0.5, 0.03),
+      i.tool === "tape" && sound.play("rip", i.pan, 0.5),
+      i.tapeObj && (e.attach(i.tapeObj), (i.showQ = tapeShowQuat(i))),
+      (t.ctl.glitch = i.thickPull ? 1 : 0.9),
+      (t.ctl.headJerk = i.thickPull ? 1.7 : 1.1 + Math.min(0.6, c * 0.03)),
       (t.S.dent = 0.25 + 0.75 * (t.brainPlucked / t.brainTotal)),
       (t.S.brainProg = t.brainPlucked / t.brainTotal),
       t.body.setStage(t.S.brainProg >= 0.66 ? 2 : t.S.brainProg >= 0.3 ? 1 : 0),
-      game.hint.brain || ((game.hint.brain = !0), game.hintText && hideHint()));
+      game.hint.brain || ((game.hint.brain = !0), game.hintText && hideHint()),
+      hangVellus(i, 0));
   }
 }
 function tapeShowQuat(i) {
@@ -13635,7 +14112,7 @@ function releaseGrab() {
           (i.clump.mesh.removeFromParent(), i.clump.geo.dispose(), t.hair.showMany(i.parts.map((e) => e.st.i)));
         else for (let e of i.parts) (e.mesh.removeFromParent(), e.mesh.geometry.dispose(), t.hair.show(e.st.i));
         i.tapeObj && (disposeObj(i.tapeObj), sound.play("soft", i.pan, 0.4));
-      }
+      } else unpullVellus(i, t);
       !i.cancel &&
         i.tension > 0.15 &&
         i.tension < 1 &&
@@ -13831,7 +14308,7 @@ function updateState(i) {
           game.time - game.flags.baldAt > 0.8 &&
             (setState("brain"),
             (game.idle = 0),
-            initBumps(t),
+            enterVellus(t),
             (t.ctl.glitch = 0.8),
             (t.ctl.headJerk = 0.7),
             sound.play("squelch", 0, 0.35),
@@ -13986,21 +14463,15 @@ function updateHints(i) {
       }
     }
   }
-  if (t && game.state === "brain" && !game.grab && t.brainPlucked < t.brainTotal && t.bumps) {
-    let s = game.done === 0 && !game.hint.brain ? 1.6 : 7;
+  if (t && game.state === "brain" && !game.grab && t.brainPlucked < t.brainTotal && t.vel) {
+    let s = game.done === 0 && !game.hint.brain ? 1.4 : 7;
     if (game.idle > s) {
-      let r = t.head.root.worldToLocal(camera.position.clone()),
-        o = null,
-        a = 0.1;
-      for (let l of t.bumps) {
-        if (!l.alive) continue;
-        let c = l.dir.dot(_n.copy(r).sub(l.pos).normalize());
-        c > a && ((a = c), (o = l));
-      }
-      o
-        ? ((e = t.head.root.localToWorld(o.pos.clone().addScaledVector(o.dir, o.amp))),
-          game.hintText !== "불룩한 곳을 집어서 당기세요" && showHint("불룩한 곳을 집어서 당기세요"))
-        : ((scr = viewPadCenter()), (n = "side"), game.hintText !== ROT_HINT && showHint(ROT_HINT));
+      let v = bestVellus(t, 0.15);
+      if (v) {
+        e = t.head.root.localToWorld(new Vector3(v.P[v.kg * 3], v.P[v.kg * 3 + 1], v.P[v.kg * 3 + 2]));
+        let c = game.hint.brain ? "남은 털이 있어요" : "남은 솜털을 집어서 당기세요";
+        game.hintText !== c && showHint(c);
+      } else ((scr = viewPadCenter()), (n = "side"), game.hintText !== ROT_HINT && showHint(ROT_HINT));
     }
   }
   if (e || scr) {
@@ -14250,7 +14721,7 @@ function step(i) {
     updateCamera(i),
     updateShadowCam(),
     updatePeople(i),
-    updateBumps(game.cur, i),
+    updateVellus(game.cur),
     updateFlyers(i),
     updateSprays(i),
     updateLid(i),
@@ -14313,19 +14784,13 @@ DEBUG &&
       return toScreen(i.head.root.localToWorld(new Vector3(e.P[s * 3], e.P[s * 3 + 1], e.P[s * 3 + 2])));
     },
     bumpScreen() {
+      let i = game.cur,
+        v = i && i.vel ? bestVellus(i, 0.25) : null;
+      return v ? toScreen(i.head.root.localToWorld(new Vector3(v.P[v.kg * 3], v.P[v.kg * 3 + 1], v.P[v.kg * 3 + 2]))) : null;
+    },
+    velInfo() {
       let i = game.cur;
-      if (!i.bumps) return null;
-      let t = i.head.root.worldToLocal(camera.position.clone()),
-        e = null,
-        n = -1;
-      for (let s of i.bumps) {
-        if (!s.alive || s.rise < 0.6) continue;
-        let r = s.dir.dot(t.clone().sub(s.posD).normalize());
-        r > n && ((n = r), (e = s));
-      }
-      return e && n > 0.25
-        ? toScreen(i.head.root.localToWorld(e.posD.clone().addScaledVector(e.dir, e.amp)))
-        : null;
+      return i && i.vel ? { left: i.vel.left, total: i.vel.strands.length, plucked: i.brainPlucked, brainTotal: i.brainTotal } : null;
     },
     scalpScreen() {
       let i = game.cur;
@@ -14457,10 +14922,16 @@ DEBUG &&
       return c.hat.kind;
     },
     setBrain(i) {
-      let t = game.cur;
-      if (t.bumps) for (let b of t.bumps) i >= t.brainTotal && ((b.alive = !1), (b.dead = !0), (b.k = 0));
+      let t = game.cur,
+        V = t.vel;
+      // 굵은 털은 맨 마지막까지 남긴다
+      let order = V.strands.filter((v) => !v.thick).concat(V.strands.filter((v) => v.thick));
+      for (let k = 0; k < order.length; k++) {
+        let v = order[k],
+          want = k < i;
+        want && !v.plucked && ((v.plucked = !0), V.left--, velHide(V, v.i));
+      }
       ((t.brainPlucked = i),
-        (t.brainSpawned = Math.max(t.brainSpawned || 0, i)),
         (t.S.brainProg = i / t.brainTotal),
         (t.S.dent = 0.25 + 0.75 * t.S.brainProg),
         t.body.setStage(t.S.brainProg >= 0.66 ? 2 : t.S.brainProg >= 0.3 ? 1 : 0));
