@@ -6010,7 +6010,7 @@ function makeSkinMaterial(i, t) {
     e
   );
 }
-function makeEyeMaterial(i) {
+function makeEyeMaterial(i, side = 0) {
   let t = new MeshPhysicalMaterial({
       color: 16777215,
       roughness: 0.32,
@@ -6038,6 +6038,10 @@ function makeEyeMaterial(i) {
       uVoid: {
         value: 0,
       },
+      // 사람마다, 눈마다 다른 점박이 무늬가 나오게 하는 값
+      uSeed: {
+        value: Math.floor(Math.random() * 40) + side * 53.0 + 0.5,
+      },
     };
   return (
     (t.userData.u = n),
@@ -6058,7 +6062,7 @@ vEye = position;`,
           .replace(
             "#include <common>",
             `#include <common>
-        varying vec3 vEye; uniform float uIrisR; uniform float uPupilR; uniform vec3 uIrisIn; uniform vec3 uIrisOut; uniform float uBlood; uniform float uVoid;
+        varying vec3 vEye; uniform float uIrisR; uniform float uPupilR; uniform vec3 uIrisIn; uniform vec3 uIrisOut; uniform float uBlood; uniform float uVoid; uniform float uSeed;
         ${GLSL_NOISE}`,
           )
           .replace(
@@ -6085,21 +6089,36 @@ vEye = position;`,
             ecol = mix(ecol, vec3(0.86,0.55,0.52), uBlood*t*0.5);
           }
         }
-        // 마지막 시선: 동공은 생략하고, 탁한 홍채의 가장자리만 흰자로 번지게 한다.
+        // 마지막 시선: 홍채·동공이 하얗게 덮여 구분이 없고, 테두리 흔적만 남아 어디를 보는지만 읽힌다. 빛도 안 받는다.
         if (uVoid > 0.0) {
-          float haze = vn3(ed * 2.5 + vec3(2.3, 0.8, 4.1)) - 0.5;
-          float irisFade = smoothstep(0.67 * uIrisR, 1.33 * uIrisR, ang + 0.035 * haze);
-          vec3 iris = vec3(0.155, 0.165, 0.155);
-          vec3 sclera = vec3(0.58, 0.575, 0.54);
-          float lidShade = smoothstep(-0.75, 0.8, ed.y);
-          vec3 cloudedEye = mix(iris, sclera, irisFade) * (1.0 - 0.12 * lidShade);
-          cloudedEye += 0.018 * haze;
-          ecol = mix(ecol, cloudedEye, smoothstep(0.0, 0.9, uVoid));
+          float aa = fwidth(ang) * 1.2;
+          float hole = 1.0 - smoothstep(uIrisR - aa, uIrisR + aa, ang);
+          vec3 sclera = vec3(0.90, 0.89, 0.86) * (1.0 - 0.14 * smoothstep(-0.2, 0.9, ed.y));
+          vec3 deadEye = sclera;
+          // 이토 준지식 눈동자: 하나의 동공 대신 크기가 제각각인 까만 점들이 홍채 안에 엉겨 붙어 있다
+          vec2 pp = ed.xy / sin(uIrisR);
+          float dd = length(pp - vec2(0.03, -0.02)) - 0.17;
+          for (int k = 0; k < 14; k++) {
+            float fk = float(k);
+            float h1 = h31(vec3(uSeed, fk + 0.37, 1.7));
+            float h2 = h31(vec3(fk + 0.71, uSeed, 5.3));
+            float h3 = h31(vec3(fk * 1.3 + 0.2, 2.1, uSeed));
+            float an = h1 * 6.2832;
+            vec2 cc = vec2(cos(an), sin(an)) * (0.16 + 0.40 * sqrt(h2));
+            float dk = length(pp - cc) - mix(0.06, 0.15, h3 * h3);
+            float hm = clamp(0.5 + 0.5 * (dk - dd) / 0.05, 0.0, 1.0);
+            dd = mix(dk, dd, hm) - 0.05 * hm * (1.0 - hm);
+          }
+          dd += 0.035 * (vn3(vec3(pp * 11.0, uSeed)) - 0.5);
+          float aa2 = fwidth(dd) * 1.2;
+          float spots = (1.0 - smoothstep(-aa2, aa2, dd)) * step(0.0, ed.z);
+          deadEye = mix(deadEye, vec3(0.012), spots);
+          ecol = mix(ecol, deadEye, smoothstep(0.0, 0.9, uVoid));
         }
         diffuseColor.rgb = ecol;`,
           )));
     }),
-    (t.customProgramCacheKey = () => "eye-v5"),
+    (t.customProgramCacheKey = () => "eye-v7"),
     t
   );
 }
@@ -6577,7 +6596,7 @@ var Head = class {
     }
     buildEyes() {
       let t = this.F;
-      ((this.eyeMat = makeEyeMaterial(t)), (this.eyes = []));
+      ((this.eyeMat = makeEyeMaterial(t, 0)), (this.eyeMat2 = makeEyeMaterial(t, 1)), (this.eyes = []));
       let e = 0.118 * t.eyeSize;
       this.re = e;
       let n = new MeshStandardMaterial({
@@ -6605,7 +6624,7 @@ var Head = class {
         c.z -= 0.005;
         let h = new Group();
         (h.position.copy(c), this.root.add(h));
-        let u = new Mesh(new SphereGeometry(e, 40, 28), this.eyeMat),
+        let u = new Mesh(new SphereGeometry(e, 40, 28), s > 0 ? this.eyeMat : this.eyeMat2),
           d = new Group();
         (d.add(u), h.add(d));
         let f = e * 1.07,
@@ -7260,12 +7279,21 @@ var Head = class {
       let l = this.eyeMat.userData.u;
       ((l.uBlood.value = t.blood),
         (l.uVoid.value = t.void || 0),
-        (l.uIrisR.value = 0.43 + 0.05 * (t.void || 0)),
+        (l.uIrisR.value = 0.43 + 0.0 * (t.void || 0)),
         (l.uPupilR.value = 0.17 * t.pupil),
         (this.eyeMat.clearcoat = lerp(0, 1, t.shine)),
-        (this.eyeMat.specularIntensity = lerp(1, 0.22, l.uVoid.value)),
-        (this.eyeMat.roughness = lerp(0.62, 0.3, t.shine) + 0.18 * l.uVoid.value),
+        (this.eyeMat.specularIntensity = lerp(1, 0, l.uVoid.value)),
+        (this.eyeMat.roughness = lerp(lerp(0.62, 0.3, t.shine), 1, l.uVoid.value)),
         (this.eyeMat.clearcoatRoughness = lerp(0.5, 0.03, t.shine)));
+      {
+        let m2 = this.eyeMat2,
+          l2 = m2.userData.u;
+        for (let k of ["uBlood", "uVoid", "uIrisR", "uPupilR"]) l2[k].value = l[k].value;
+        ((m2.clearcoat = this.eyeMat.clearcoat),
+          (m2.specularIntensity = this.eyeMat.specularIntensity),
+          (m2.roughness = this.eyeMat.roughness),
+          (m2.clearcoatRoughness = this.eyeMat.clearcoatRoughness));
+      }
       for (let h = 0; h < 2; h++) {
         let u = this.eyes[h],
           d = t.gaze[h].yaw,
@@ -9433,9 +9461,9 @@ var NORMAL_GAIT = {
       if (h || c > 0.65) {
         let j = h ? 1 : smoothstep(0.65, 0.95, c);
         for (let Ct = 0; Ct < 2; Ct++)
-          ((Tt[Ct] = lerp(Tt[Ct], 0.9, j)),
-            (Z[Ct] = lerp(Z[Ct], 0.34, j)),
-            (at[Ct] = lerp(at[Ct], 0.42, j)),
+          ((Tt[Ct] = lerp(Tt[Ct], 1.12, j)),
+            (Z[Ct] = lerp(Z[Ct], 0.02, j)),
+            (at[Ct] = lerp(at[Ct], 0.75, j)),
             (wt[Ct] = lerp(wt[Ct], 0, j)),
             (Ht[Ct] = lerp(Ht[Ct], 0, j)),
             (gt[Ct] = lerp(gt[Ct], 0, j)),
@@ -9502,7 +9530,7 @@ var NORMAL_GAIT = {
       }
       ((o.blinkT -= e),
         h || c > 0.9
-          ? ((o.blinkRegular += e), o.blinkRegular >= 3 && ((o.blinkRegular -= 3), (o.blinkPh = 0)))
+          ? ((o.blinkPh = 1), 0)
           : o.blinkT < 0 &&
             ((o.blinkT =
               _ > 0.5
@@ -9593,7 +9621,7 @@ var NORMAL_GAIT = {
         (s.lidUp[0] = kt[0]),
         (s.lidUp[1] = kt[1]),
         (o.headJerk = Math.max(0, o.headJerk - e * 6)));
-      let pe = Math.sin(n * (h ? 1.6 : 1.1)) * (h ? 0.006 : 0.012);
+      let pe = h ? 0 : Math.sin(n * 1.1) * 0.012;
       this.headPose = {
         x: G + pe - o.headJerk * 0.05 - 0.03 * S * v,
         y: J,
@@ -11303,10 +11331,10 @@ var PAY = 30000,
   SHOP = {
     tweezers: { price: 0, name: "핀셋", desc: "한 번에 한 가닥" },
     clamp: { price: 30000, name: "집게", desc: "한 번에 여러 가닥" },
-    tape: { price: 60000, name: "테이프", desc: "넓게 한 움큼" },
-    glove: { price: 90000, name: "목장갑", desc: "손으로 크게 쥐어뜯기" },
-    rake: { price: 120000, name: "갈퀴", desc: "한쪽을 통째로 긁어 뽑기" },
-    razor: { price: 150000, name: "면도칼", desc: "눈썹 위를 한 번에 날리기" },
+    tape: { price: 30000, name: "테이프", desc: "넓게 한 움큼" },
+    glove: { price: 30000, name: "목장갑", desc: "손으로 크게 쥐어뜯기" },
+    rake: { price: 60000, name: "갈퀴", desc: "한쪽을 통째로 긁어 뽑기" },
+    razor: { price: 60000, name: "면도칼", desc: "눈썹 위를 한 번에 날리기" },
   },
   SHOP_HINT = "번 돈으로 새 도구를 살 수 있어요",
   ROT_HINT = "오른쪽 동그라미를 밀어서 돌려 보세요",
@@ -11317,13 +11345,26 @@ function won(n) {
 function toolBtn(k) {
   return ui.tools.querySelector('button[data-tool="' + k + '"]');
 }
+// 도구는 순서대로만 산다: 바로 앞 도구를 가지고 있어야 다음 도구를 살 수 있다
+function prevTool(k) {
+  let i = TOOL_KEYS.indexOf(k);
+  return i > 0 ? TOOL_KEYS[i - 1] : null;
+}
+function inOrder(k) {
+  let p = prevTool(k);
+  return !p || !!game.owned[p];
+}
+function eulReul(w) {
+  let c = w.charCodeAt(w.length - 1) - 0xac00;
+  return c >= 0 && c < 11172 && c % 28 ? "을" : "를";
+}
 function refreshShop() {
   for (let b of ui.tools.querySelectorAll("button")) {
     let k = b.dataset.tool,
       own = !!game.owned[k],
       sh = SHOP[k];
     (b.classList.toggle("locked", !own),
-      b.classList.toggle("afford", !own && game.money >= sh.price),
+      b.classList.toggle("afford", !own && inOrder(k) && game.money >= sh.price),
       b.classList.toggle("off", k === "razor" && game.state === "brain"),
       (b.querySelector(".price").textContent = own ? "" : won(sh.price)),
       b.setAttribute("aria-label", own ? sh.name : sh.name + " " + won(sh.price)));
@@ -11355,6 +11396,11 @@ function openShop(k) {
 }
 function updateShopButton() {
   if (!shopTool) return;
+  if (!inOrder(shopTool)) {
+    let pn = SHOP[TOOL_KEYS.find((j) => !game.owned[j])].name;
+    ((byId("shopBuy").disabled = !0), (byId("shopNeed").textContent = pn + eulReul(pn) + " 먼저 사야 해요"));
+    return;
+  }
   let short = SHOP[shopTool].price - game.money;
   ((byId("shopBuy").disabled = short > 0),
     (byId("shopNeed").textContent = short > 0 ? won(short) + " 더 필요해요" : ""));
@@ -11364,7 +11410,7 @@ function closeShop() {
 }
 function buyTool(k) {
   let sh = SHOP[k];
-  if (game.owned[k] || game.money < sh.price || game.grab) return;
+  if (game.owned[k] || !inOrder(k) || game.money < sh.price || game.grab) return;
   ((game.money -= sh.price),
     (game.owned[k] = !0),
     sound.play("purchase", 0, 0.9),
@@ -11387,8 +11433,8 @@ function pay() {
 // 새 사람이 앉았을 때, 살 수 있게 된 도구가 생겼으면 한 번 알려 준다
 function maybeShopHint() {
   for (let k of TOOL_KEYS)
-    if (!game.owned[k] && game.money >= SHOP[k].price && !game.hinted[k]) {
-      for (let j of TOOL_KEYS) game.money >= SHOP[j].price && (game.hinted[j] = !0);
+    if (!game.owned[k] && inOrder(k) && game.money >= SHOP[k].price && !game.hinted[k]) {
+      for (let j of TOOL_KEYS) inOrder(j) && game.money >= SHOP[j].price && (game.hinted[j] = !0);
       showHint(SHOP_HINT, 5);
       return;
     }
@@ -11797,7 +11843,8 @@ function updateCamera(i, t) {
   let pT = ["hair", "brain", "lobo"].includes(game.state) ? game.camPitchT : 0;
   game.camPitch = t ? pT : damp(game.camPitch || 0, pT, game.state === "reboot" ? 2.4 : 7, i);
   let e = game.cur,
-    n = ["stare", "leave", "advance", "wait"].includes(game.state);
+    // 텅 빈 눈으로 쳐다보는 동안(1.8초)은 얼굴에 붙어 있다가, 그다음에 물러나며 줄을 보여 준다
+    n = ["leave", "advance", "wait"].includes(game.state) || (game.state === "stare" && game.t > 1.8);
   if (
     ((game.zoom = t ? (n ? 1 : 0) : damp(game.zoom, n ? 1 : 0, n ? 2.4 : 1.8, i)),
     e && ["hair", "brain", "reboot"].includes(game.state))
@@ -14812,7 +14859,7 @@ function updateState(i) {
     }
     case "stare": {
       // 인사 없이: 텅 빈 눈으로 잠깐 정면을 본 뒤 그냥 돌아서 나간다
-      (game.flags.reveal || ((game.flags.reveal = !0), revealNext()), game.t > 1.5 && startLeave(t));
+      (game.flags.reveal || ((game.flags.reveal = !0), revealNext()), game.t > 3.2 && startLeave(t));
       break;
     }
     case "leave":
