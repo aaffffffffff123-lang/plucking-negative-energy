@@ -6064,9 +6064,9 @@ vEye = position;`,
           .replace(
             "#include <color_fragment>",
             `vec3 ed = normalize(vEye);
+        float ang = acos(clamp(ed.z,-1.0,1.0));
         vec3 ecol = vec3(0.0);
         if (uVoid < 0.9) {
-          float ang = acos(clamp(ed.z,-1.0,1.0));
           float az = atan(ed.y, ed.x);
           if (ang < uIrisR) {
             float t = ang/uIrisR;
@@ -6085,18 +6085,21 @@ vEye = position;`,
             ecol = mix(ecol, vec3(0.86,0.55,0.52), uBlood*t*0.5);
           }
         }
-        // 마지막 시선에서는 눈 전체에 옅은 잿빛과 위아래 명암만 남긴다.
+        // 마지막 시선: 동공은 생략하고, 탁한 홍채의 가장자리만 흰자로 번지게 한다.
         if (uVoid > 0.0) {
           float haze = vn3(ed * 2.5 + vec3(2.3, 0.8, 4.1)) - 0.5;
+          float irisFade = smoothstep(0.67 * uIrisR, 1.33 * uIrisR, ang + 0.035 * haze);
+          vec3 iris = vec3(0.155, 0.165, 0.155);
+          vec3 sclera = vec3(0.58, 0.575, 0.54);
           float lidShade = smoothstep(-0.75, 0.8, ed.y);
-          vec3 cloudedEye = mix(vec3(0.50, 0.50, 0.47), vec3(0.35, 0.36, 0.345), lidShade);
+          vec3 cloudedEye = mix(iris, sclera, irisFade) * (1.0 - 0.12 * lidShade);
           cloudedEye += 0.018 * haze;
           ecol = mix(ecol, cloudedEye, smoothstep(0.0, 0.9, uVoid));
         }
         diffuseColor.rgb = ecol;`,
           )));
     }),
-    (t.customProgramCacheKey = () => "eye-v4"),
+    (t.customProgramCacheKey = () => "eye-v5"),
     t
   );
 }
