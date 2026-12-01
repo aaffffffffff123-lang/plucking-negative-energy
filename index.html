@@ -5490,6 +5490,33 @@ function runGen(i) {
   for (; !t.done;) t = i.next();
   return t.value;
 }
+// computeVertexNormals와 같은 결과(면적 가중 면 법선 합 → 정규화)를 배열로 바로 계산한다. 사람 한 명 만들 때 여러 번 불려서 느렸다
+function fastNormals(g) {
+  let pos = g.attributes.position.array,
+    idx = g.index.array,
+    n = pos.length,
+    na = g.attributes.normal,
+    out;
+  na && na.array.length === n ? ((out = na.array), out.fill(0), (na.needsUpdate = !0)) : ((out = new Float32Array(n)), g.setAttribute("normal", new BufferAttribute(out, 3)));
+  for (let k = 0, m = idx.length; k < m; k += 3) {
+    let a = idx[k] * 3,
+      b = idx[k + 1] * 3,
+      c = idx[k + 2] * 3,
+      bx = pos[b], by = pos[b + 1], bz = pos[b + 2],
+      cx = pos[c] - bx, cy = pos[c + 1] - by, cz = pos[c + 2] - bz,
+      ax = pos[a] - bx, ay = pos[a + 1] - by, az = pos[a + 2] - bz,
+      nx = cy * az - cz * ay,
+      ny = cz * ax - cx * az,
+      nz = cx * ay - cy * ax;
+    ((out[a] += nx), (out[a + 1] += ny), (out[a + 2] += nz));
+    ((out[b] += nx), (out[b + 1] += ny), (out[b + 2] += nz));
+    ((out[c] += nx), (out[c + 1] += ny), (out[c + 2] += nz));
+  }
+  for (let k = 0; k < n; k += 3) {
+    let l = Math.hypot(out[k], out[k + 1], out[k + 2]) || 1;
+    ((out[k] /= l), (out[k + 1] /= l), (out[k + 2] /= l));
+  }
+}
 function* genHeadGeo(i) {
   let t = ZE(),
     e = t.count,
@@ -5497,7 +5524,7 @@ function* genHeadGeo(i) {
     s = new Float32Array(e),
     r = new Vector3();
   for (let f = 0; f < e; f++)
-    ((f & 1023) === 1023 && (yield),
+    ((f & 511) === 511 && (yield),
       (s[f] = headRadius(t.dirs[f * 3], t.dirs[f * 3 + 1], t.dirs[f * 3 + 2], i)),
       faceSurface(t.dirs[f * 3], t.dirs[f * 3 + 1], t.dirs[f * 3 + 2], i, null, r, s[f]),
       (n[f * 3] = r.x),
@@ -5507,7 +5534,7 @@ function* genHeadGeo(i) {
   (o.setIndex(t.index),
     o.setAttribute("position", new BufferAttribute(n, 3)),
     o.setAttribute("uv", new BufferAttribute(t.uvs, 2)),
-    o.computeVertexNormals());
+    fastNormals(o));
   let a = o.getAttribute("normal").array.slice(),
     l = new Float32Array(e);
   for (let f = 0; f < e; f++) {
@@ -5530,7 +5557,7 @@ function* genHeadGeo(i) {
     let p = new Float32Array(e * 3);
     h.set(n);
     for (let m = 0; m < e; m++) {
-      (m & 2047) === 2047 && (yield);
+      (m & 1023) === 1023 && (yield);
       let y = t.dirs[m * 3],
         v = t.dirs[m * 3 + 1],
         _ = t.dirs[m * 3 + 2];
@@ -5544,21 +5571,45 @@ function* genHeadGeo(i) {
         (h[m * 3 + 2] = r.z));
     }
     ((c.getAttribute("position").needsUpdate = !0),
-      c.deleteAttribute("normal"),
       yield,
-      c.computeVertexNormals());
+      fastNormals(c));
     let x = c.getAttribute("normal").array,
       g = new Float32Array(e * 3);
     for (let m = 0; m < e * 3; m++) g[m] = x[m] - a[m];
     (u.push(new BufferAttribute(p, 3)), d.push(new BufferAttribute(g, 3)));
   }
+  // 경계 구: computeBoundingSphere가 표정 변형까지 한 번에 다 훑어서 오래 걸리니 나눠서 같은 값을 구한다
+  c.dispose();
+  let b0 = [1e9, 1e9, 1e9],
+    b1 = [-1e9, -1e9, -1e9],
+    sets = [null, ...u.map((q) => q.array)];
+  for (let q of sets) {
+    for (let m = 0; m < e * 3; m += 3)
+      for (let k = 0; k < 3; k++) {
+        let v = n[m + k] + (q ? q[m + k] : 0);
+        (v < b0[k] && (b0[k] = v), v > b1[k] && (b1[k] = v));
+      }
+    yield;
+  }
+  let cx = (b0[0] + b1[0]) / 2,
+    cy = (b0[1] + b1[1]) / 2,
+    cz = (b0[2] + b1[2]) / 2,
+    r2 = 0;
+  for (let q of sets) {
+    for (let m = 0; m < e * 3; m += 3) {
+      let x = n[m] + (q ? q[m] : 0) - cx,
+        y = n[m + 1] + (q ? q[m + 1] : 0) - cy,
+        z = n[m + 2] + (q ? q[m + 2] : 0) - cz,
+        dd = x * x + y * y + z * z;
+      dd > r2 && (r2 = dd);
+    }
+    yield;
+  }
   return (
-    c.dispose(),
     (o.morphAttributes.position = u),
     (o.morphAttributes.normal = d),
     (o.morphTargetsRelative = !0),
-    o.computeBoundingSphere(),
-    (o.boundingSphere.radius *= 1.3),
+    (o.boundingSphere = new qi.Sphere(new Vector3(cx, cy, cz), Math.sqrt(r2) * 1.3)),
     o
   );
 }
@@ -5582,8 +5633,9 @@ function* genHeadTex(i) {
     g = i.eyeX,
     m = i.eyeY,
     y = MOUTH_Y;
+  yield;
   for (let P = 0; P < 512; P++) {
-    (P & 7) === 7 && (yield);
+    (P & 3) === 3 && (yield);
     let F = ((P + 0.5) / 512) * Math.PI;
     for (let k = 0; k < 1024; k++) {
       let L = ((k + 0.5) / 1024) * Math.PI * 2 - Math.PI / 2;
@@ -5664,7 +5716,7 @@ function* genHeadTex(i) {
         (u.data[at + 3] = 255));
     }
   }
-  (s.putImageData(r, 0, 0), a.putImageData(l, 0, 0), h.putImageData(u, 0, 0));
+  (yield, s.putImageData(r, 0, 0), h.putImageData(u, 0, 0), yield);
   let v = i.spots;
   for (let P of v) {
     let [F, k] = s_(P.x, P.y, P.z),
@@ -5683,7 +5735,7 @@ function* genHeadTex(i) {
         l.data[Z + 2] = Math.min(255, l.data[Z + 2] + Tt * 255 * P.a);
       }
   }
-  a.putImageData(l, 0, 0);
+  (a.putImageData(l, 0, 0), yield);
   let _ = new CanvasTexture(n);
   ((_.colorSpace = SRGBColorSpace), (_.wrapS = RepeatWrapping), (_.anisotropy = 4));
   let b = new CanvasTexture(o);
@@ -5693,6 +5745,7 @@ function* genHeadTex(i) {
   let M = makeCanvas(1024, 512),
     S = M.getContext("2d"),
     C = S.createImageData(1024, 512);
+  yield;
   for (let P = 0; P < 1024 * 512; P++) C.data[P * 4 + 3] = 255;
   S.putImageData(C, 0, 0);
   let A = new CanvasTexture(M);
@@ -6423,6 +6476,9 @@ function iT(i, t, e) {
   return (r0.has(n) || r0.set(n, new yd(i, t, e, 2, Math.min(i, e) * 0.42)), r0.get(n));
 }
 function e_(i, t = 1) {
+  return runGen(teethGen(i, t));
+}
+function* teethGen(i, t = 1) {
   let e = i
       ? [0.033, 0.026, 0.026, 0.024, 0.024, 0.029, 0.029]
       : [0.024, 0.023, 0.025, 0.024, 0.024, 0.028, 0.028],
@@ -6461,13 +6517,14 @@ function e_(i, t = 1) {
       let E = iT(g * 0.96, m, y).clone();
       (E.applyMatrix4(o), r.push(E));
     }
+    yield;
   }
   let d = Kx(r);
   for (let f of r) f.dispose();
   return d;
 }
 var Head = class {
-    constructor(t, e, n) {
+    constructor(t, e, n, lazy) {
       ((this.F = t),
         (this.root = new Group()),
         (this.geo = e || JE(t)),
@@ -6488,13 +6545,16 @@ var Head = class {
           color: s.clone().multiply(new Color(1, 0.93, 0.92)),
           roughness: 0.6,
         })),
-        this.buildEyes(),
-        this.buildBrows(),
-        this.buildMouth(),
-        this.buildEars(),
-        this.buildDrool(),
-        this.buildTears(),
         (this.tmp = new Vector3()));
+      // 눈·눈썹·입·귀·침·눈물은 나눠서 만든다(다음 사람을 미리 만드는 동안 화면이 멈칫하지 않게)
+      let g = this.partsGen();
+      lazy ? (this.gen = g) : runGen(g);
+    }
+    *partsGen() {
+      (this.buildEyes(), yield, this.buildBrows(), yield);
+      let a = this.F.mouthW / 0.19;
+      ((this._teeth = [yield* teethGen(!0, a)]), yield, this._teeth.push(yield* teethGen(!1, a)), yield);
+      (this.buildMouth(), yield, this.buildEars(), yield, this.buildDrool(), this.buildTears());
     }
     *initCapGen(t, e, n) {
       let s = this.tex,
@@ -6920,7 +6980,7 @@ var Head = class {
         }),
         a = t.mouthW / 0.19,
         l = new Group(),
-        c = new Mesh(e_(!0, a), r);
+        c = new Mesh(this._teeth ? this._teeth[0] : e_(!0, a), r);
       l.add(c);
       let h = t.mouthW * 0.82,
         u = new Mesh(new CylinderGeometry(h, h * 0.96, 0.034, 28, 1, !0, -Math.PI * 0.36, Math.PI * 0.72), o);
@@ -6932,7 +6992,8 @@ var Head = class {
         (this.teethU = l),
         (this.teethUY = l.position.y),
         (this.teethUZ = l.position.z));
-      let d = new Mesh(e_(!1, a), r);
+      let d = new Mesh(this._teeth ? this._teeth[1] : e_(!1, a), r);
+      this._teeth = null;
       (d.position.set(0, e.y - 0.058, e.z - 0.064),
         this.root.add(d),
         (this.teethL = d),
@@ -7203,7 +7264,11 @@ var Head = class {
         h = new Vector3(),
         u = new Vector3();
       for (let x of this.tears) {
-        if (x.du < 0)
+        // 되감기: 흘러내린 눈물 줄기가 끝에서부터 거슬러 올라가 눈 속으로 빨려 들어간다
+        if (t.rewind > 0) {
+          let L = Math.max(0, Math.max(x.len, x.du) - n * t.rewind);
+          ((x.len = L), (x.du = L > 0.006 ? L : -1), (x.hold = 0), (x.wait = 9), (x.wet = L > 0 ? 1 : 0));
+        } else if (x.du < 0)
           ((x.wait -= n),
             r > (x.inner ? 0.55 : 0.2) &&
               x.wait <= 0 &&
@@ -7221,7 +7286,7 @@ var Head = class {
             (x.wet = Math.min(1, x.wet + n * 2.5)),
             x.du >= 1 && ((x.du = -1), (x.wait = lerp(3, 0.3, clamp(r)) * (0.6 + 0.8 * Math.random()))));
         }
-        (r < 0.15 && ((x.wet = Math.max(0, x.wet - n * t.tearDry)), x.wet <= 0 && (x.len = 0)),
+        (!(t.rewind > 0) && r < 0.15 && ((x.wet = Math.max(0, x.wet - n * t.tearDry)), x.wet <= 0 && (x.len = 0)),
           (o = Math.max(o, x.wet)));
         let g = x.wet > 0.01 && x.len > 0.012;
         if (((x.tube.mesh.visible = g), (x.drop.visible = x.du >= 0), !(!g && x.du < 0))) {
@@ -7664,6 +7729,9 @@ function makeHairMaterial(i, t = {}) {
       uTentOn: {
         value: t.noTent ? 0 : 1,
       },
+      uComb: {
+        value: 0,
+      },
     };
   return (
     (e.userData.u = n),
@@ -7673,18 +7741,28 @@ function makeHairMaterial(i, t = {}) {
           .replace(
             "#include <common>",
             `#include <common>
-        attribute vec3 aRoot;
+        attribute vec3 aRoot; attribute vec3 aComb; attribute vec3 aCombN; attribute float aCombD; uniform float uComb;
         uniform vec3 uTentC; uniform vec3 uTentD; uniform float uTentA; uniform float uTentR; uniform float uGrow; uniform float uTentOn;`,
+          )
+          .replace(
+            "#include <beginnormal_vertex>",
+            `float ck = 0.0;
+        if (uComb > 0.0) { ck = clamp((uComb - aCombD) / 0.28, 0.0, 1.0); ck = ck * ck * (3.0 - 2.0 * ck); }
+        vec3 objectNormal = ck > 0.0 ? normalize(mix(normal, aCombN, ck)) : vec3( normal );
+        #ifdef USE_TANGENT
+        vec3 objectTangent = vec3( tangent.xyz );
+        #endif`,
           )
           .replace(
             "#include <begin_vertex>",
             `vec3 transformed = vec3( position );
+        transformed = mix(transformed, aComb, ck);
         transformed = aRoot + (transformed - aRoot) * uGrow;
         vec3 tq = aRoot - uTentC;
         transformed += uTentD * uTentA * exp(-dot(tq,tq)/(uTentR*uTentR)) * uTentOn;`,
           )));
     }),
-    (e.customProgramCacheKey = () => "hair-v2-" + (t.noTent ? "nt" : "t")),
+    (e.customProgramCacheKey = () => "hair-v3-" + (t.noTent ? "nt" : "t")),
     e
   );
 }
@@ -8232,7 +8310,12 @@ function soleGeo(len, heelW, toeW, depth, bevel = 0.004) {
   return (g.rotateX(Math.PI / 2), g.computeVertexNormals(), g);
 }
 var Body = class {
-  constructor(t, e) {
+  constructor(t, e, lazy) {
+    let g = this.initGen(t, e);
+    lazy ? (this.gen = g) : runGen(g);
+  }
+  // 몸은 부위별로 나눠서 만든다(다음 사람을 미리 만드는 동안 화면이 멈칫하지 않게)
+  *initGen(t, e) {
     ((this.look = t), (this.root = new Group()));
     let n = new Color(e[0], e[1], e[2]),
       hoodie = t.topKind === "hoodie";
@@ -8253,6 +8336,7 @@ var Body = class {
       (this.dressShoe = stdMat(1315862, 0.25, {
         metalness: 0.2,
       })));
+    yield;
     let s = (this.j = {}),
       r = (o, a, l, c, h) => {
         let u = new Group();
@@ -8283,7 +8367,7 @@ var Body = class {
       (this.neckMesh.position.z = -0.004),
       s.neck.add(this.neckMesh),
       r("headPivot", s.neck, 0, 0.11, 0.01));
-    this.uaSkin = [];
+    (this.uaSkin = []), yield;
     for (let [o, a] of [
       ["L", 1],
       ["R", -1],
@@ -8354,7 +8438,7 @@ var Body = class {
       }
       let d = r("hand" + o, h, 0, -0.25, 0);
       let hg = this.makeHand(a);
-      (d.add(hg), (this.hands ||= []).push(hg));
+      ((d.add(hg), (this.hands ||= []).push(hg)), yield);
       let x = r("leg" + o, s.hips, a * 0.088, -0.02, 0),
         check = t.pantsKind === "check",
         g = bodyMesh(
@@ -8394,7 +8478,7 @@ var Body = class {
       }
       let v = r("ankle" + o, m, 0, -0.35, 0),
         _ = this.makeFoot(a);
-      (v.add(_), (this["foot" + o] = _));
+      ((v.add(_), (this["foot" + o] = _)), yield);
     }
     if (
       ((this.collarCasual = this.makeCasualCollar()),
@@ -8410,6 +8494,7 @@ var Body = class {
       s.chest.add(this.lapels),
       hoodie)
     ) {
+      yield;
       // 등 뒤로 넘긴 모자: 목둘레를 감싼 두툼한 모자 입구(앞은 끈 나오는 가슴 쪽으로 내려가고 뒤는 목 뒤로 올라간다)
       // + 목 뒤에 접혀 얹힌 천 덩어리. 끝이 어깨 위로 솟지 않게 고리 하나로 만든다
       let hd = new Group(),
@@ -9329,18 +9414,24 @@ var NORMAL_GAIT = {
       let t = yield* genHeadGeo(this.F),
         e = yield* genHeadTex(this.F);
       return (
-        (this.head = new Head(this.F, t, e)),
+        (this.head = new Head(this.F, t, e, !0)),
+        yield,
+        yield* this.head.gen,
         yield,
         (this.hair = yield* genHair(this.F, this.look.style, this.look.hairColor, this.seed * 7 + 3)),
         this.head.root.add(this.hair.mesh),
         yield,
-        (this.body = new Body(this.look, this.F.skin)),
+        (this.body = new Body(this.look, this.F.skin, !0)),
+        yield,
+        yield* this.body.gen,
         (this.headHolder = new Group()),
         this.headHolder.position.set(0, 0.118, 0.02),
         this.headHolder.scale.setScalar(HEAD_SCALE),
         this.headHolder.add(this.head.root),
         this.body.j.headPivot.add(this.headHolder),
         (this.root = this.body.root),
+        // 얼굴 텍스처는 미리 GPU에 올려 둔다(처음 화면에 나올 때 한꺼번에 올리느라 멈칫하지 않게)
+        yield* preUploadTex(this.head.tex),
         (this.E = newExpr()),
         this.initExpr(),
         (this.pose = newPose()),
@@ -9485,7 +9576,10 @@ var NORMAL_GAIT = {
         (A.shine = lerp(A.shine, 1, hp)),
         (A.void = lerp(A.void, 0, hp)),
         (A.pupil = lerp(A.pupil, 1.1, hp)));
-      A.spark = hp;
+      A.spark = t.sparkK != null ? t.sparkK : hp;
+      // 검은 기운이 차오르는 동안: 눈가가 시커멓게 꺼지고 눈이 충혈되고 핏기가 가신다
+      t.possess > 0 &&
+        ((A.dark = Math.max(A.dark, 1.3 * t.possess)), (A.blood = Math.max(A.blood, t.possess)));
       let P = smoothstep(0.55, 0.15, C) * (1 - M),
         F = 0.78 * b + (0.03 + 0.16 * P) * v + 1.14 * _,
         k = 0.32 * b + (1.2 + 0.12 * M - 0.4 * P) * v + 0.4 * _,
@@ -9688,6 +9782,7 @@ var NORMAL_GAIT = {
         (s.tongue = lerp(s.tongue, u * 0.35, f)),
         (s.tear = v),
         (s.tearDry = c > 0.3 || h || hp > 0.4 ? 2.5 : _ > 0.5 ? 0.09 : 0.045),
+        (s.rewind = t.rewind || 0),
         (s.snot =
           v * (1 - smoothstep(0.12, 0.5, a)) * (1 - 0.85 * smoothstep(0.55, 0.95, o.sniffK)) * (1 - h)));
       let ie = [s.lidUp[0] * (1 - ft), s.lidUp[1] * (1 - ft)];
@@ -11043,6 +11138,47 @@ var Sound = class {
       case "whoosh":
         this._noise(o, r, 0.5, "bandpass", 380, 1.2, 0.05, 0.12, 1500);
         break;
+      case "billFlick":
+        // 지폐 한 장이 엄지에 튕겨 넘어가는 소리
+        (this._noise(o, r, 0.024, "highpass", 3600 * a(), 0.9, 0.05, 0.001),
+          this._noise(o, r, 0.035, "bandpass", 1400 * a(), 1.3, 0.03, 0.002));
+        break;
+      case "bandSnap":
+        // 띠지가 뚝 끊기는 소리
+        (this._noise(o, r, 0.06, "bandpass", 2600, 1.3, 0.13, 0.002, 900),
+          this._tone(o, r, 0.045, "sine", 720, 300, 0.035),
+          this._noise(o, r + 0.03, 0.12, "highpass", 3000, 0.7, 0.02, 0.01));
+        break;
+      case "possess":
+        // 몸속 검은 기운이 차오르는 낮은 웅웅거림(점점 커진다)
+        (this._noise(o, r, 0.95, "lowpass", 140, 0.9, 0.2, 0.8, 1100),
+          this._tone(o, r, 0.95, "sine", 44, 96, 0.16, 0.8),
+          this._tone(o, r, 0.95, "triangle", 66, 150, 0.03, 0.8));
+        break;
+      case "exorcise":
+        // 빠져나가는 순간: 깊은 쿵 + 위로 빨려 올라가는 바람 + 남는 숨
+        (this._tone(o, r, 0.55, "sine", 130, 36, 0.22, 0.004),
+          this._noise(o, r, 0.08, "lowpass", 500, 0.8, 0.2, 0.003),
+          this._noise(o, r, 0.8, "bandpass", 280, 0.9, 0.12, 0.01, 4200),
+          this._noise(o, r + 0.08, 1.3, "highpass", 4800, 0.5, 0.018, 0.35));
+        break;
+      case "sparkle":
+        // 눈에 빛이 들어오는 맑은 소리
+        (this._tone(o, r, 0.7, "sine", 2637, 2637, 0.016, 0.003),
+          this._tone(o, r + 0.07, 0.8, "sine", 3951, 3951, 0.011, 0.003),
+          this._tone(o, r + 0.14, 0.9, "sine", 5274, 5274, 0.007, 0.003));
+        break;
+      case "comb":
+        // 빗이 머리를 쓸고 지나가는 소리(빗살 사각거림)
+        this._noise(o, r, 0.3, "bandpass", 2400, 0.8, 0.03, 0.04, 5200);
+        for (let l = 0; l < 12; l++)
+          this._noise(o, r + Math.random() * 0.26, 0.006, "highpass", 4200 + Math.random() * 2500, 0.7, 0.012);
+        break;
+      case "suitSnap":
+        // 옷이 착 갈아입혀지는 천 소리
+        (this._noise(o, r, 0.07, "bandpass", 900, 0.9, 0.11, 0.003, 2600),
+          this._noise(o, r, 0.025, "highpass", 3500, 0.7, 0.03, 0.002));
+        break;
       case "flutter":
         for (let l = 0; l < 18; l++)
           this._noise(o, r + Math.random() * 0.7, 0.03, "highpass", 2200 + Math.random() * 2600, 0.8, 0.01 + Math.random() * 0.012);
@@ -11849,6 +11985,7 @@ function updateWalk(i, t) {
     (e.ph += (Math.PI * a) / l),
     c * Math.sin(e.ph) <= 0 && e.stepSound && sound.play(e.stepSound, panOf(n), e.vol),
     walkPose(e.ph, e.gait, i.pose),
+    i.watchYaw && ((i.pose.headY += i.watchYaw), (i.pose.spineY += 0.25 * i.watchYaw)),
     i.body.applyPose(i.pose),
     !0
   );
@@ -11856,6 +11993,15 @@ function updateWalk(i, t) {
 var QUEUE_Z = -1.7;
 function peopleCount() {
   return (game.cur ? 1 : 0) + game.queue.length + (game.pendingCur ? 1 : 0);
+}
+function* preUploadTex(t) {
+  for (let k of ["mapT", "maskT", "marksT", "capT"])
+    if (t[k] && renderer && renderer.initTexture) {
+      yield;
+      try {
+        renderer.initTexture(t[k]);
+      } catch {}
+    }
 }
 function ensureQueue() {
   if (game.gen || peopleCount() >= 2) return;
@@ -11972,7 +12118,7 @@ function updateCamera(i, t) {
   let e = game.cur,
     // 텅 빈 눈으로 쳐다보는 동안(1.8초)은 얼굴에 붙어 있다가, 그다음에 물러나며 줄을 보여 준다
     n = ["leave", "advance", "wait"].includes(game.state) || (game.state === "stare" && game.t > 1.8) || (game.state === "gift" && game.t > GIFT_BOW0 + 1.1),
-    zt = n ? 1 : game.state === "gift" ? GIFT_ZOOM : 0;
+    zt = n ? 1 : game.state === "gift" ? giftZoom(game.t) : 0;
   if (
     ((game.zoom = t ? zt : damp(game.zoom, zt, n ? 2.4 : 3.2, i)),
     e && ["hair", "brain", "reboot"].includes(game.state))
@@ -14668,7 +14814,7 @@ function updateGlints(dt) {
 // ───────── 돈뭉치 ─────────
 var GIFT_PRICE = 5000000,
   GIFT_ZOOM = 0.82,
-  GIFT_BOW0 = 1.7,
+  GIFT_BOW0 = 5.95,
   GIFT_ARM = { x: -0.62, y: 0.4, z: -0.1, el: -1.72, hx: 0, hy: 1.5, hz: 0.8 },
   GIFT_HOLD = { x: 0, y: -0.06, z: 0.03, rx: 0, ry: 0, rz: 0 };
 function refreshMoneyBtn(b) {
@@ -14706,7 +14852,7 @@ function giveMoney() {
   }
   ((game.money -= GIFT_PRICE), (game.moneyArmed = !1), (game.gifts = (game.gifts || 0) + 1), refreshShop(), saveGame(), hideHint());
   for (let t of ui.tools.querySelectorAll("button")) t.classList.toggle("on", t.dataset.tool === game.tool);
-  ((P.S.happyT = 1), (P.giftK = 0), (P.yawT = Math.round(P.yaw / (Math.PI * 2)) * Math.PI * 2), (P.ctl.headJerk = 0.6));
+  ((P.S.happyT = 0.12), (P.S.sparkK = 0), (P.giftK = 0), (P.gx = null), (P.yawT = Math.round(P.yaw / (Math.PI * 2)) * Math.PI * 2), (P.ctl.headJerk = 0.6));
   let b = makeMoneyBundle();
   P.root.updateMatrixWorld(!0);
   let from = camera.position.clone().addScaledVector(camera.getWorldDirection(new Vector3()), 0.45);
@@ -14807,7 +14953,8 @@ function makeMoneyBundle() {
       bandM: new MeshStandardMaterial({ map: band, roughness: 0.7 }),
       bandEdge: new MeshStandardMaterial({ color: 0xf1ebdd, roughness: 0.75 }),
     };
-    for (let m of ["billM", "edgeM", "edgeM2", "bandM", "bandEdge"]) moneyTex[m].userData.shared = !0;
+    moneyTex.flipM = new MeshStandardMaterial({ map: top, roughness: 0.62, side: DoubleSide });
+    for (let m of ["billM", "edgeM", "edgeM2", "bandM", "bandEdge", "flipM"]) moneyTex[m].userData.shared = !0;
   }
   let T = moneyTex,
     g = new Group(),
@@ -14831,9 +14978,475 @@ function makeMoneyBundle() {
   // 띠지: 가운데를 한 바퀴 두른다
   let bh = N * th + 0.0022,
     band = new Mesh(new BoxGeometry(0.032, bh, D + 0.0022), [T.bandEdge, T.bandEdge, T.bandM, T.bandM, T.bandEdge, T.bandEdge]);
-  ((band.position.x = -0.012), g.add(band));
+  ((band.position.x = -0.012), g.add(band), (g.userData.band = band));
   g.traverse((o) => o.isMesh && (o.geometry.userData.shared = o.geometry === sheet ? !1 : o.geometry.userData.shared));
   return g;
+}
+// ───────── 금융치료 연출 ─────────
+// 띠지 끊기 → 엄지로 촤르르 세기(우는 얼굴이 되감기고, 피부에 검은 기운이 차오름) → 검은 기운이 몸 밖으로 빨려 나감
+// → 눈에 안광 → 머리가 빗겨짐 → 정장으로 착착 → 인사 → 당당하게 퇴장
+var GX = {
+    band: 0.5,
+    count0: 0.7,
+    count1: 2.5,
+    exo0: 2.5,
+    rel: 3.35,
+    spark: 3.5,
+    comb0: 3.8,
+    comb1: 4.9,
+    suit: [5.0, 5.28, 5.56],
+  },
+  STRUT_GAIT = { ...NORMAL_GAIT, stride: 0.5, armSwing: 0.8, bob: 1.1, speed: 1.05, headDown: -0.06 };
+function giftZoom(T) {
+  return T < GX.exo0 - 0.3 ? GIFT_ZOOM : 0.95;
+}
+var giftFx = { debris: [], parts: [], aura: null };
+function giftShow(P, T, dt) {
+  let G = P.gx || (P.gx = { flips: [], nextFlip: GX.count0, f: {}, combT: 0 }),
+    f = G.f,
+    B = P.bundle;
+  // 띠지 끊기
+  T > GX.band && !f.band && ((f.band = 1), snapBand(P));
+  // 엄지로 한 장씩 튕기며 세기(갈수록 빨라진다)
+  if (B && T > GX.count0 && T < GX.count1)
+    for (; T >= G.nextFlip && G.nextFlip < GX.count1;) {
+      startFlip(B, G);
+      let k = (G.nextFlip - GX.count0) / (GX.count1 - GX.count0);
+      G.nextFlip += lerp(0.15, 0.055, k);
+    }
+  updateFlips(G, dt);
+  // 세는 동안 돈을 내려다본다
+  ((P.lookAt = B && T > GX.count0 - 0.2 && T < GX.exo0 ? B.getWorldPosition(G.lp || (G.lp = new Vector3())) : null));
+  // 얼굴: 셀수록 울음이 되감기며 웃음이 번지고, 검은 기운이 빠진 뒤 활짝
+  let cK = smoothstep(GX.count0, GX.count1, T);
+  ((P.S.happyT = T < GX.rel ? lerp(0.12, 0.5, cK) : 1),
+    (P.S.rewind = T > GX.count0 && T < GX.rel + 0.4 ? 0.75 : 0),
+    (P.S.sparkK = smoothstep(GX.spark, GX.spark + 0.1, T)));
+  // 피부에 검은 기운이 차올랐다가 빠져나가는 순간 걷힌다
+  P.S.possess = smoothstep(GX.count0 + 0.3, GX.exo0 + 0.6, T) * (1 - smoothstep(GX.rel - 0.05, GX.rel + 0.3, T));
+  // 검은 기운이 빠져나가는 동안: 몸이 떨리고, 고개가 뒤로 젖혀지고, 입이 벌어진다
+  let ex = smoothstep(GX.exo0, GX.rel - 0.05, T) * (1 - smoothstep(GX.rel, GX.rel + 0.4, T));
+  ((P.shiver = smoothstep(GX.count1 - 0.6, GX.exo0 + 0.3, T) * (1 - smoothstep(GX.rel, GX.rel + 0.3, T))),
+    (P.bowX = 0.07 * smoothstep(GX.count0 - 0.2, GX.count0 + 0.3, T) * (1 - smoothstep(GX.count1 - 0.3, GX.exo0 + 0.2, T)) - 0.2 * ex),
+    (P.S.exprOverride = ex > 0.04 ? { jaw: lerp(0.22, 0.9, ex) } : null));
+  auraEmit(P, T, dt);
+  T > GX.exo0 - 0.15 && !f.exo && ((f.exo = 1), sound.play("possess", 0, 1), vibe([30, 60, 30, 60, 30, 60, 30]));
+  if (T > GX.rel && !f.rel) {
+    ((f.rel = 1), auraRelease(P), sound.play("exorcise", 0, 1), vibe([140, 40, 60]));
+    ((game.hitstop = Math.max(game.hitstop || 0, 0.14)), (game.punch = 1), (P.ctl.headJerk = 2.2));
+  }
+  T > GX.rel + 0.2 && !f.burst && ((f.burst = 1), auraBurst(P));
+  // 눈에 안광이 탁 켜진다
+  T > GX.spark && !f.spark && ((f.spark = 1), eyeGlints(P), sound.play("sparkle", 0, 1), vibe(18));
+  // 머리 빗기: 빗질 모양은 받은 순간부터 조금씩 미리 계산해 둔다
+  combStep(P, G);
+  if (G.comb && G.comb.ready && T > GX.comb0) {
+    let start = !G.combT;
+    G.combT += dt;
+    let u = (G.combT / (GX.comb1 - GX.comb0)) * 1.32;
+    for (let m of [P.hair.mat, P.hair.matNT]) m.userData.u.uComb.value = Math.max(1e-4, Math.min(1.4, u));
+    let gl = smoothstep(0, 1, u / 1.32);
+    (P.hair.mat.roughness = lerp(G.comb.r0, 0.26, gl)), (P.hair.mat.envMapIntensity = lerp(1, 1.6, gl));
+    if (start) for (let k = 0; k < 4; k++) setTimeout(() => sound.play("comb", (k % 2 ? 0.25 : -0.25), 0.9), k * 230);
+    u >= 1.4 && !f.bake && ((f.bake = 1), bakeComb(P, G));
+  }
+  // 정장: 셔츠 깃 → 넥타이 → 양복, 자세가 쫙 펴진다
+  for (let k = 0; k < 3; k++)
+    T > GX.suit[k] &&
+      !f["s" + k] &&
+      ((f["s" + k] = 1),
+      k === 2 && P.body.suitUp(),
+      P.body.setStage(k + 1),
+      sound.play("suitSnap", 0, 1),
+      vibe(12),
+      0);
+  P.normalPost = smoothstep(GX.suit[0], GX.suit[2] + 0.15, T);
+  // 그 뒤로는 사람에게서 은은한 빛이 돈다
+  setGlow(P, smoothstep(GX.spark, GX.spark + 1.4, T));
+}
+// 띠지가 끊겨 튀어 오르고, 지폐 몇 장이 날린다
+function snapBand(P) {
+  let B = P.bundle,
+    band = B && B.userData.band;
+  if (!band) return;
+  (B.updateMatrixWorld(!0), scene.attach(band));
+  let side = Math.random() < 0.5 ? -1 : 1;
+  giftFx.debris.push({ o: band, v: new Vector3(side * 0.35, 0.75, 0.25), w: new Vector3(7, 3, 9), age: 0, life: 1.6, g: 3.2 });
+  let T = moneyTex,
+    flipM = T.flipM;
+  for (let k = 0; k < 4; k++) {
+    let m = new Mesh(new PlaneGeometry(0.154, 0.068), flipM);
+    (m.position.copy(B.getWorldPosition(new Vector3())), (m.position.y += 0.02), (m.rotation.x = -Math.PI / 2 + (Math.random() - 0.5)), scene.add(m));
+    let a = Math.random() * Math.PI * 2;
+    giftFx.debris.push({
+      o: m,
+      v: new Vector3(Math.cos(a) * 0.35, 0.55 + Math.random() * 0.35, Math.abs(Math.sin(a)) * 0.3 + 0.1),
+      w: new Vector3((Math.random() - 0.5) * 6, (Math.random() - 0.5) * 4, (Math.random() - 0.5) * 6),
+      age: 0,
+      life: 2.4,
+      g: 1.6,
+      drag: 2.2,
+      sway: Math.random() * 6,
+    });
+  }
+  (sound.play("bandSnap", 0, 1), setTimeout(() => sound.play("flutter", 0, 0.8), 60), vibe(20));
+}
+// 넘어가는 지폐: 한쪽 짧은 변을 축으로 휘면서 넘어간다
+function startFlip(B, G) {
+  let T = moneyTex,
+    geo = new PlaneGeometry(0.154, 0.068, 10, 1);
+  let m = new Mesh(geo, T.flipM);
+  ((m.position.y = 26 * 0.00105 * 0.5 + 0.0006), B.add(m), G.flips.push({ m, t: 0 }));
+  (sound.play("billFlick", (Math.random() - 0.5) * 0.3, 1), G.flips.length % 2 && vibe(5));
+}
+function updateFlips(G, dt) {
+  for (let n = G.flips.length - 1; n >= 0; n--) {
+    let F = G.flips[n];
+    F.t += dt;
+    let q = clamp(F.t / 0.17),
+      e = q * q * (3 - 2 * q),
+      th0 = Math.PI * 0.96 * e,
+      bend = Math.sin(Math.PI * q) * 1.4,
+      pa = F.m.geometry.attributes.position,
+      W = 0.154,
+      seg = 10,
+      x = -W / 2,
+      y = 0;
+    // 축(왼쪽 짧은 변)에서부터 마디마다 각도를 조금씩 더 꺾어 휜 종이를 만든다
+    for (let j = 0; j <= seg; j++) {
+      for (let r = 0; r < 2; r++) {
+        let k = r * (seg + 1) + j;
+        pa.setXYZ(k, x, y, r ? 0.034 : -0.034);
+      }
+      let th = th0 + bend * (j / seg) * (1 - e * 0.6);
+      ((x += Math.cos(th) * (W / seg)), (y += Math.sin(th) * (W / seg)));
+    }
+    ((pa.needsUpdate = !0), F.m.geometry.computeVertexNormals());
+    q >= 1 && (F.m.removeFromParent(), F.m.geometry.dispose(), G.flips.splice(n, 1));
+  }
+}
+// 구원받은 뒤: 피부·옷·머리에 은은한 금빛
+function setGlow(P, k) {
+  for (let m of [P.head.skinMat, P.body.skinMat, P.body.topMat, P.hair.mat]) m && m.emissive && m.emissive.setRGB(0.07 * k, 0.045 * k, 0.012 * k);
+}
+function eyeGlints(P) {
+  for (let E of P.head.eyes) {
+    let g = new Group();
+    (E.ball.getWorldPosition(g.position), (g.position.z += 0.012), scene.add(g), addGlint(g, 2.2), setTimeout(() => g.removeFromParent(), 900));
+  }
+}
+// ───── 검은 기운(인스턴스 하나로 수백 개를 그린다) ─────
+// 폰에서 겹쳐 그리는 양이 너무 많아지지 않게 개수를 제한한다
+var AURA_MAX = 300;
+function auraTex() {
+  // 연기 한 덩이: 여러 겹 잡음으로 결을 내고, 가운데는 진하고 가장자리로 갈수록 풀어진다
+  let N = 128,
+    cv = makeCanvas(N, N),
+    x = cv.getContext("2d"),
+    im = x.createImageData(N, N),
+    sd = Math.random() * 50;
+  for (let j = 0; j < N; j++)
+    for (let i = 0; i < N; i++) {
+      let u = (i + 0.5) / N - 0.5,
+        v = (j + 0.5) / N - 0.5,
+        r = Math.hypot(u, v) * 2,
+        n = fbm3(u * 3.2 + sd, v * 3.2, sd * 0.3, 4) * 0.5 + 0.5,
+        w = fbm3(u * 7 + 11, v * 7 + sd, 3, 3) * 0.5 + 0.5,
+        fall = Math.pow(clamp(1 - r), 1.6),
+        a = clamp((n * 0.75 + w * 0.35 - 0.32) * 1.6) * fall,
+        k = (j * N + i) * 4;
+      ((im.data[k] = im.data[k + 1] = im.data[k + 2] = 255), (im.data[k + 3] = Math.round(255 * a)));
+    }
+  return (x.putImageData(im, 0, 0), new CanvasTexture(cv));
+}
+function makeAura() {
+  let base = new PlaneGeometry(1, 1),
+    g = new qi.InstancedBufferGeometry();
+  (g.setIndex(base.index), g.setAttribute("position", base.attributes.position), g.setAttribute("uv", base.attributes.uv));
+  let ip = new qi.InstancedBufferAttribute(new Float32Array(AURA_MAX * 3), 3),
+    id = new qi.InstancedBufferAttribute(new Float32Array(AURA_MAX * 4), 4);
+  (ip.setUsage(qi.DynamicDrawUsage), id.setUsage(qi.DynamicDrawUsage), g.setAttribute("iPos", ip), g.setAttribute("iDat", id), (g.instanceCount = 1));
+  let mat = new qi.ShaderMaterial({
+    uniforms: { map: { value: auraTex() } },
+    vertexShader: `attribute vec3 iPos; attribute vec4 iDat; varying vec2 vUv; varying float vA; varying float vT;
+      void main() {
+        vUv = uv; vA = iDat.y; vT = iDat.w;
+        vec4 mv = modelViewMatrix * vec4(iPos, 1.0);
+        float c = cos(iDat.z), s = sin(iDat.z);
+        mv.xy += vec2(c * position.x - s * position.y, s * position.x + c * position.y) * iDat.x;
+        gl_Position = projectionMatrix * mv;
+      }`,
+    fragmentShader: `uniform sampler2D map; varying vec2 vUv; varying float vA; varying float vT;
+      void main() {
+        float a = texture2D(map, vUv).a * vA;
+        if (a < 0.003) discard;
+        vec3 col = mix(vec3(0.01, 0.006, 0.014), vec3(0.11, 0.04, 0.13), vT);
+        gl_FragColor = vec4(col, min(1.0, a));
+      }`,
+    transparent: !0,
+    depthWrite: !1,
+  });
+  let mesh = new Mesh(g, mat);
+  ((mesh.frustumCulled = !1), (mesh.renderOrder = 12), scene.add(mesh));
+  return { mesh, ip, id, n: 0 };
+}
+// 몸 표면 표본점(머리·목·팔·몸통). 머리는 눈·입 둘레를 따로 모아 둔다
+function auraSources(P) {
+  if (P._auraSrc) return P._auraSrc;
+  // 머리는 정수리·뒤통수·옆머리에서만(얼굴 앞을 연기로 덮어 얼굴빛이 어두워 보이지 않게). 눈·입은 따로
+  let pick = (mesh, n, ok) => {
+      let a = mesh.geometry.attributes.position,
+        out = [],
+        v = new Vector3();
+      for (let k = 0, tries = 0; k < n && tries < n * 30; tries++)
+        (v.fromBufferAttribute(a, Math.floor(Math.random() * a.count)), (!ok || ok(v)) && (out.push(v.clone()), k++));
+      return { mesh, pts: out };
+    },
+    H = P.head,
+    b = P.body,
+    face = [];
+  for (let E of H.eyes) face.push({ o: E.ball, p: new Vector3() });
+  return (P._auraSrc = {
+    head: pick(H.mesh, 260, (v) => v.y > 0.45 || v.z < 0.1),
+    body: [b.torso, b.neckMesh, b.faL, b.faR, b.uaL, b.uaR].filter((m) => m && m.isMesh).map((m) => pick(m, 60)),
+    face,
+  });
+}
+var _av = new Vector3(),
+  _aw = new Vector3(),
+  _ac = new Vector3();
+function auraSpawn(P, mode, from, n) {
+  let A = giftFx.aura || (giftFx.aura = makeAura()),
+    S = auraSources(P),
+    hc = P.head.root.getWorldPosition(_ac).clone(),
+    hs = HEAD_SCALE;
+  for (let k = 0; k < n && giftFx.parts.length < AURA_MAX - 1; k++) {
+    let r = Math.random(),
+      p = new Vector3(),
+      out = new Vector3();
+    if (from === "face" || (from === "any" && r < 0.22)) {
+      let F = Math.random() < 0.7 ? S.face[Math.floor(Math.random() * S.face.length)] : null;
+      F ? F.o.getWorldPosition(p) : P.head.root.localToWorld(p.copy(P.head.mouthPos));
+      out.subVectors(p, hc).normalize();
+    } else if (from === "head" || (from === "any" && r < 0.62)) {
+      let src = S.head;
+      (p.copy(src.pts[Math.floor(Math.random() * src.pts.length)]).applyMatrix4(src.mesh.matrixWorld), out.subVectors(p, hc).normalize());
+    } else {
+      let src = S.body[Math.floor(Math.random() * S.body.length)];
+      (p.copy(src.pts[Math.floor(Math.random() * src.pts.length)]).applyMatrix4(src.mesh.matrixWorld),
+        out.set(p.x - P.root.position.x, 0.25, p.z - P.root.position.z).normalize());
+    }
+    let big = mode === 1;
+    giftFx.parts.push({
+      p,
+      v: out.multiplyScalar(big ? 0.25 : 0.06).add(new Vector3(0, big ? 0.15 : 0.07, 0)),
+      age: 0,
+      life: big ? 1.6 : 1.1 + Math.random() * 0.5,
+      s0: hs * (big ? 0.45 : 0.3) * (0.7 + Math.random() * 0.6),
+      s1: hs * (big ? 1.45 : 0.9) * (0.7 + Math.random() * 0.6),
+      a: big ? 0.62 : 0.4,
+      rot: Math.random() * 6.28,
+      vr: (Math.random() - 0.5) * 2.4,
+      mode,
+      tint: Math.random() * 0.8,
+      ph: Math.random() * 100,
+    });
+  }
+}
+// 뽑아낸 기운이 모이는 소용돌이 자리: 머리 위
+function auraCenter(P, out) {
+  return P.head.root.getWorldPosition(out).add(_aw.set(0, HEAD_SCALE * 2.1, 0.02));
+}
+function auraEmit(P, T, dt) {
+  let G = P.gx;
+  G.acc = G.acc || 0;
+  let rate = 0,
+    mode = 0,
+    from = "any";
+  // 세는 동안: 살갗에서 검은 김이 스멀스멀
+  (T > GX.count0 + 0.2 && T < GX.exo0 && (rate = lerp(8, 55, smoothstep(GX.count0, GX.exo0, T))),
+    // 빠져나가는 동안: 눈·입·정수리·온몸에서 한꺼번에 뽑혀 나와 머리 위 소용돌이로 빨려 든다
+    T >= GX.exo0 && T < GX.rel - 0.08 && ((rate = 150), (mode = 1)));
+  G.acc += rate * dt;
+  let n = Math.floor(G.acc);
+  ((G.acc -= n), n > 0 && auraSpawn(P, mode, from, n));
+  G.center = auraCenter(P, G.center || new Vector3());
+  giftFx.center = G.center;
+}
+// 다 뽑혀 모인 기운이 한 점으로 빨려 들어가 터지며 흩어진다
+function auraRelease(P) {
+  let C = auraCenter(P, new Vector3());
+  for (let q of giftFx.parts)
+    q.mode === 1
+      ? ((q.cur = lerp(q.s0, q.s1, Math.sqrt(q.age / q.life))), (q.mode = 2), (q.age = 0), (q.life = 0.24), (q.c = C))
+      : (q.life = Math.min(q.life, q.age + 0.25));
+}
+function auraBurst(P) {
+  let C = auraCenter(P, new Vector3());
+  {
+    let hs = HEAD_SCALE;
+    for (let k = 0; k < 45; k++) {
+      let d = new Vector3(Math.random() - 0.5, Math.random() - 0.3, Math.random() - 0.5).normalize();
+      giftFx.parts.length < AURA_MAX - 1 &&
+        giftFx.parts.push({ p: C.clone(), v: d.multiplyScalar(0.9 + Math.random() * 0.8), age: 0, life: 0.5 + Math.random() * 0.4, s0: hs * 0.35, s1: hs * 0.9, a: 0.6, rot: Math.random() * 6.28, vr: 3, mode: 3, tint: 0.6, ph: 0 });
+    }
+    let g = new Group();
+    (g.position.copy(C), scene.add(g), addGlint(g, 7), setTimeout(() => g.removeFromParent(), 900));
+  }
+}
+function updateAura(dt) {
+  let L = giftFx.parts,
+    A = giftFx.aura;
+  if (!A) return;
+  let C = giftFx.center;
+  for (let n = L.length - 1; n >= 0; n--) {
+    let q = L[n];
+    q.age += dt;
+    if (q.age >= q.life) {
+      L.splice(n, 1);
+      continue;
+    }
+    if (q.mode === 1 && C) {
+      // 소용돌이: 가운데로 당기면서 옆으로 감아 돈다
+      let dx = C.x - q.p.x,
+        dy = C.y - q.p.y,
+        dz = C.z - q.p.z,
+        d = Math.hypot(dx, dy, dz) || 1;
+      ((q.v.x += ((dx / d) * 2.4 - (dz / d) * 2.2) * dt),
+        (q.v.y += ((dy / d) * 2.4 + 0.5) * dt),
+        (q.v.z += ((dz / d) * 2.4 + (dx / d) * 2.2) * dt));
+      let dr = Math.exp(-dt * 1.8);
+      (q.v.multiplyScalar(dr), d < HEAD_SCALE * 0.5 && (q.life = Math.min(q.life, q.age + 0.4)));
+    } else if (q.mode === 2) {
+      let k = clamp(q.age / q.life);
+      q.p.lerp(q.c, 1 - Math.exp(-dt * 26));
+      q.v.set(0, 0, 0);
+    } else if (q.mode === 3) q.v.multiplyScalar(Math.exp(-dt * 3.2));
+    else {
+      // 스멀스멀: 위로 피어오르며 조금씩 흔들린다
+      ((q.v.x += Math.sin(q.ph + q.age * 3.1) * 0.08 * dt), (q.v.z += Math.cos(q.ph * 1.3 + q.age * 2.7) * 0.08 * dt), (q.v.y += 0.12 * dt), q.v.multiplyScalar(Math.exp(-dt * 0.9)));
+    }
+    (q.p.addScaledVector(q.v, dt), (q.rot += q.vr * dt));
+  }
+  let ip = A.ip.array,
+    id = A.id.array,
+    m = Math.max(1, L.length);
+  for (let n = 0; n < L.length; n++) {
+    let q = L[n],
+      f = q.age / q.life,
+      sz = q.mode === 2 ? lerp(q.cur || q.s1, q.s0 * 0.2, f) : lerp(q.s0, q.s1, Math.sqrt(f)),
+      al = q.a * Math.min(1, q.age / 0.15) * (q.mode === 2 ? 1 - f : 1 - f * f);
+    ((ip[n * 3] = q.p.x), (ip[n * 3 + 1] = q.p.y), (ip[n * 3 + 2] = q.p.z), (id[n * 4] = sz), (id[n * 4 + 1] = al), (id[n * 4 + 2] = q.rot), (id[n * 4 + 3] = q.tint));
+  }
+  // 하나도 없을 때도 투명한 한 장을 그려 둔다(처음 쓸 때 셰이더 준비로 멈칫하지 않게)
+  L.length || ((id[1] = 0), (id[0] = 0));
+  ((A.mesh.geometry.instanceCount = m), (A.ip.needsUpdate = !0), (A.id.needsUpdate = !0));
+  (A.ip.clearUpdateRanges(), A.ip.addUpdateRange(0, m * 3), A.id.clearUpdateRanges(), A.id.addUpdateRange(0, m * 4));
+}
+// ───── 머리 빗기 ─────
+// 가닥마다 가르마 쪽에서 옆·뒤로 두피에 착 붙게 빗긴 모양을 만들어 두고, 셰이더에서 앞쪽부터·뿌리부터 그 모양으로 바꾼다
+function* combGen(P) {
+  let H = P.hair,
+    F = P.F,
+    st = HAIR_STYLES[P.look.style] || {},
+    g = H.seg,
+    vps = H.vps,
+    pos = H.geo.attributes.position.array,
+    nor = H.geo.attributes.normal.array,
+    cp = new Float32Array(pos),
+    cn = new Float32Array(nor),
+    cd = new Float32Array(pos.length / 3).fill(9),
+    A = new Vector3(),
+    D = new Vector3(),
+    fl = new Vector3(),
+    dir = new Vector3(),
+    dn = new Vector3(0, -1, 0),
+    Tn = new Vector3(),
+    Ts = new Vector3(),
+    long = P.look.style === "long",
+    grav = long ? 0.9 : 0.22,
+    maxL = st.L ? st.L[1] : 0.8,
+    newP = [];
+  for (let k = 0; k < H.strands.length; k++) {
+    k % 70 === 69 && (yield);
+    let s = H.strands[k];
+    if (s.plucked || s.stub) continue;
+    let P0 = s.P,
+      len = 0;
+    for (let j = 1; j <= g; j++) len += Math.hypot(P0[j * 3] - P0[j * 3 - 3], P0[j * 3 + 1] - P0[j * 3 - 2], P0[j * 3 + 2] - P0[j * 3 - 1]);
+    let L = Math.min(len, maxL) * 0.92,
+      Fs = L / g,
+      C = new Float32Array((g + 1) * 3),
+      stop = !1;
+    (D.copy(s.root).normalize(), lT(long ? "center" : "side", D, fl), A.copy(s.root).addScaledVector(D, 0.003), dir.copy(fl).multiplyScalar(0.94).addScaledVector(D, 0.06).normalize());
+    ((C[0] = A.x), (C[1] = A.y), (C[2] = A.z));
+    for (let U = 1; U <= g; U++) {
+      (dir.addScaledVector(dn, grav * Fs * 1.7), dir.normalize());
+      if (!stop) {
+        // 실제 살갗 위치(얼굴 굴곡 포함)에서 조금 띄워 두피에 착 붙인다
+        (A.addScaledVector(dir, Fs), Tn.copy(A).normalize(), faceSurface(Tn.x, Tn.y, Tn.z, F, null, Ts), A.copy(Ts).addScaledVector(Tn, 0.026 + 0.022 * (U / g)), oT(A, F, 0.02));
+        // 앞머리가 얼굴을 덮지 않게
+        A.z > 0.42 && A.y < 0.4 && A.y > -1.2 && Math.abs(A.x) < 0.62 && (stop = !0);
+      }
+      ((C[U * 3] = A.x), (C[U * 3 + 1] = A.y), (C[U * 3 + 2] = A.z));
+    }
+    c0(C, g, H.rOf(s), cp, cn, k * vps);
+    // 앞쪽(얼굴 쪽)부터 뒤로, 뿌리부터 끝으로 빗이 지나간다
+    let dl = 0.55 * clamp(0.5 - 0.5 * D.z) + 0.12 * clamp(Math.abs(D.x));
+    for (let o = 0; o <= g; o++) for (let h = 0; h < zn; h++) cd[k * vps + o * zn + h] = dl + 0.32 * (o / g);
+    newP.push([s, C]);
+  }
+  return { cp, cn, cd, newP, r0: H.mat.roughness, ready: !0 };
+}
+function combStep(P, G) {
+  if (G.comb && G.comb.ready) return;
+  if (!P.hair || P.hair.left === 0) return;
+  G.cg || (G.cg = combGen(P));
+  let t0 = performance.now();
+  for (;;) {
+    let r = G.cg.next();
+    if (r.done) {
+      G.comb = r.value;
+      let geo = P.hair.geo;
+      (geo.setAttribute("aComb", new BufferAttribute(G.comb.cp, 3)), geo.setAttribute("aCombN", new BufferAttribute(G.comb.cn, 3)), geo.setAttribute("aCombD", new BufferAttribute(G.comb.cd, 1)));
+      return;
+    }
+    if (performance.now() - t0 > 2.5) return;
+  }
+}
+// 다 빗긴 모양을 원래 버퍼에 그대로 옮겨 둔다(그림자도 새 모양을 따르게)
+function bakeComb(P, G) {
+  let H = P.hair,
+    geo = H.geo,
+    C = G.comb;
+  (geo.attributes.position.array.set(C.cp), geo.attributes.normal.array.set(C.cn));
+  for (let r of [geo.attributes.position, geo.attributes.normal]) (r.clearUpdateRanges(), (r.needsUpdate = !0));
+  for (let [s, c] of C.newP) s.P.set(c);
+  for (let m of [H.mat, H.matNT]) m.userData.u.uComb.value = 0;
+}
+// 매 프레임: 날리는 띠지·지폐, 검은 기운, 퇴장하는 사람을 줄 선 사람이 고개 돌려 보기
+function updateGiftFx(dt) {
+  let D = giftFx.debris;
+  for (let n = D.length - 1; n >= 0; n--) {
+    let d = D[n];
+    ((d.age += dt), (d.v.y -= d.g * dt), d.drag && (d.v.multiplyScalar(Math.exp(-d.drag * dt)), (d.o.position.x += Math.sin(d.age * 5 + d.sway) * 0.15 * dt)));
+    (d.o.position.addScaledVector(d.v, dt), (d.o.rotation.x += d.w.x * dt), (d.o.rotation.y += d.w.y * dt), (d.o.rotation.z += d.w.z * dt));
+    d.o.position.y < 0.004 && ((d.o.position.y = 0.004), d.v.set(0, 0, 0), d.w.set(0, 0, 0), (d.o.rotation.x = -Math.PI / 2), (d.o.rotation.z = 0));
+    d.age > d.life && (d.o.removeFromParent(), d.o.geometry.dispose(), D.splice(n, 1));
+  }
+  (giftFx.aura || giftFx.parts.length) && updateAura(dt);
+  let W = game.giftWalker;
+  W && !game.leaving.includes(W) && (W = game.giftWalker = null);
+  for (let q of [...game.queue, game.pendingCur, game.cur]) {
+    if (!q || (!q.watchYaw && !W)) continue;
+    let t = 0;
+    if (W && q.root.visible && q !== game.cur) {
+      let dx = W.root.position.x - q.root.position.x,
+        dz = W.root.position.z - q.root.position.z;
+      t = clamp(Math.atan2(dx, dz) - q.yaw, -1.2, 1.2);
+    }
+    q.watchYaw = damp(q.watchYaw || 0, t, 4, dt);
+  }
 }
 var DEEP_RATE = 0.09,
   DEEP_R = 1.9,
@@ -15211,6 +15824,11 @@ function applyStationPose(i, t, e) {
     (a.spineX += r.sp || 0),
     (a.chestX += r.ch || 0),
     (a.spineX += Math.sin(game.time * 1.2 + i.seed) * 0.008 + i.bow),
+    i.shiver > 0 &&
+      ((a.spineZ += Math.sin(game.time * 47) * 0.014 * i.shiver),
+      (a.headZ += Math.sin(game.time * 61 + 1) * 0.045 * i.shiver),
+      (a.headY += Math.sin(game.time * 53 + 2) * 0.04 * i.shiver)),
+    i.watchYaw && ((a.headY += i.watchYaw), (a.spineY += 0.3 * i.watchYaw)),
     (a.hipX = Math.sin(game.time * 0.5 + i.seed) * 0.008 * (1 - o)));
   if (i.giftK > 0) {
     let g = smoothstep(0, 1, i.giftK);
@@ -15250,7 +15868,7 @@ function updatePeople(i) {
     if (((e.faceTick = (e.faceTick + 1) % 3), n || e.faceTick === 0)) {
       let r = n ? i : i * 3;
       (e.head.root.updateMatrixWorld(),
-        e.S.eyeTarget.copy(camera.position),
+        e.S.eyeTarget.copy(e.lookAt || camera.position),
         e.head.root.worldToLocal(e.S.eyeTarget),
         (e.S.grabbing = n && !!game.grab),
         (e.S.onSound = n ? (o, a) => sound.play(o, 0, a) : null),
@@ -15330,11 +15948,12 @@ function updateState(i) {
     case "gift": {
       // 돈뭉치를 받자마자 활짝 웃고, 잠깐 쳐다보다 꾸벅 인사하고 나간다(머리카락·옷 그대로, 모자 없음)
       let T = game.t;
-      ((t.giftK = Math.min(1, T / 0.35)),
-        (t.bow = T > GIFT_BOW0 && T < GIFT_BOW0 + 1.15 ? 0.5 * Math.sin(Math.PI * clamp((T - GIFT_BOW0) / 1.15)) : 0),
+      (giftShow(t, T, i),
+        (t.giftK = Math.min(1, T / 0.35)),
+        (t.bow = (T > GIFT_BOW0 && T < GIFT_BOW0 + 1.15 ? 0.5 * Math.sin(Math.PI * clamp((T - GIFT_BOW0) / 1.15)) : 0) + (t.bowX || 0)),
         T > GIFT_BOW0 + 0.2 && !game.flags.bowSfx && ((game.flags.bowSfx = !0), sound.play("soft", 0, 0.5)),
         T > GIFT_BOW0 + 1.0 && !game.flags.reveal && ((game.flags.reveal = !0), revealNext()),
-        T > GIFT_BOW0 + 1.5 && ((t.bow = 0), startLeave(t, !0)));
+        T > GIFT_BOW0 + 1.5 && ((t.bow = 0), (t.shiver = 0), (t.lookAt = null), (t.S.exprOverride = null), startLeave(t, !0)));
       break;
     }
     case "stare": {
@@ -15407,7 +16026,8 @@ function startLeave(i, gift) {
     setShadows(i, !0),
     setTentOn(i, !1),
     setState("leave"),
-    walkTo(i, -3.4, 0.05, gift ? i.look.gait : NORMAL_GAIT, gift ? "stepSlipper" : "stepShoe", 0.85, () => {
+    gift && (game.giftWalker = i),
+    walkTo(i, -3.4, 0.05, gift ? STRUT_GAIT : NORMAL_GAIT, "stepShoe", gift ? 1 : 0.85, () => {
       (game.leaving.splice(game.leaving.indexOf(i), 1), scene.remove(i.root), i.dispose());
     }));
 }
@@ -15708,7 +16328,7 @@ function frame(i) {
     runJobs(8);
     return;
   }
-  (runJobs(game.jobBudget || (game.grab ? 3 : 6)), step(e), renderer.render(scene, camera));
+  (runJobs(game.jobBudget || (game.grab || game.razor ? 3 : 6)), step(e), renderer.render(scene, camera));
 }
 function step(i) {
   (ensureQueue(),
@@ -15721,6 +16341,7 @@ function step(i) {
     updateVellus(game.cur),
     updateFlyers(i),
     updateGlints(i),
+    updateGiftFx(i),
     updateSprays(i),
     updateLid(i),
     updateTentRelease(i),
@@ -15732,6 +16353,8 @@ function step(i) {
   for (let p of [game.cur, ...game.leaving]) p && p.lobo && updateLobo(p, i);
 }
 async function boot() {
+  // 검은 기운 그리는 셰이더는 처음부터 한 장 그려 둔다(처음 쓸 때 멈칫하지 않게)
+  giftFx.aura || (giftFx.aura = makeAura());
   (loadGame(),
     updateCamera(0, !0), requestAnimationFrame(frame), await new Promise((e) => setTimeout(e, 30)));
   let i = newPerson(),
