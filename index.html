@@ -56,7 +56,9 @@ canvas{display:block;position:fixed;inset:0;width:100%;height:100%;touch-action:
 #tools button[data-tool="money"]{display:none}
 #tools.has-money button[data-tool="money"]{display:flex}
 #tools button[data-tool="money"] .lock{display:none!important}
-@media (max-width:470px){#tools.has-money button{width:calc((100vw - 54px) / 7);max-width:55px}#tools.has-money button svg{width:27px;height:27px}#tools.has-money button .price{font-size:10px}}
+#tools.has-money{width:calc(100vw - 16px);max-width:540px;box-sizing:border-box}
+#tools.has-money button{flex:1 1 0;width:auto;min-width:0}
+@media (max-width:470px){#tools.has-money{gap:3px;padding:5px}#tools.has-money button svg{width:27px;height:27px}#tools.has-money button{font-size:10.5px}#tools.has-money button .price{font-size:10px;letter-spacing:-.03em}}
 @keyframes bought{0%{transform:scale(1)}35%{transform:scale(1.16)}100%{transform:scale(1)}}
 body.tools-on #hint{bottom:calc(106px + env(safe-area-inset-bottom))}
 /* 도구가 여섯 개라 좁은 화면에서는 단추를 줄인다 */
@@ -8347,7 +8349,8 @@ var Body = class {
         ((cf.rotation.x = Math.PI / 2), cf.scale.set(0.036, 0.033, 0.036), (cf.position.y = -0.232), h.add(cf));
       }
       let d = r("hand" + o, h, 0, -0.25, 0);
-      d.add(this.makeHand(a));
+      let hg = this.makeHand(a);
+      (d.add(hg), (this.hands ||= []).push(hg));
       let x = r("leg" + o, s.hips, a * 0.088, -0.02, 0),
         check = t.pantsKind === "check",
         g = bodyMesh(
@@ -8403,17 +8406,17 @@ var Body = class {
       s.chest.add(this.lapels),
       hoodie)
     ) {
-      // 등 뒤로 늘어진 모자: 목 뒤에 접혀 쌓인 천
-      let hd = new Group();
-      for (let [rr, tt, yy, zz, sx] of [
-        [0.1, 0.04, 0.035, -0.055, 1.25],
-        [0.085, 0.034, 0.0, -0.085, 1.15],
-      ]) {
-        let m = bodyMesh(new TorusGeometry(rr, tt, 10, 24, Math.PI), this.topMat);
-        ((m.rotation.x = -Math.PI / 2 + 0.55), (m.rotation.z = Math.PI), m.position.set(0, yy, zz), m.scale.set(sx, 1, 0.85), hd.add(m));
-      }
-      let back = bodyMesh(new SphereGeometry(0.1, 18, 12), this.topMat);
-      (back.scale.set(1, 0.75, 0.35), back.position.set(0, -0.02, -0.105), hd.add(back), (this.hood = hd), s.chest.add(hd));
+      // 등 뒤로 넘긴 모자: 목둘레를 감싼 두툼한 모자 입구(앞은 끈 나오는 가슴 쪽으로 내려가고 뒤는 목 뒤로 올라간다)
+      // + 목 뒤에 접혀 얹힌 천 덩어리. 끝이 어깨 위로 솟지 않게 고리 하나로 만든다
+      let hd = new Group(),
+        HC = HOOD_CFG;
+      let rim = bodyMesh(new TorusGeometry(HC.r, HC.t, 12, 36), this.topMat);
+      ((rim.rotation.x = Math.PI / 2 + HC.tilt), rim.position.set(0, HC.y, HC.z), rim.scale.set(HC.sx, 1, 1), hd.add(rim));
+      let back = bodyMesh(new SphereGeometry(0.1, 20, 14), this.topMat);
+      (back.scale.set(HC.bsx, HC.bsy, HC.bsz), back.position.set(0, HC.by, HC.bz), hd.add(back));
+      let fold = bodyMesh(new SphereGeometry(0.1, 18, 12), this.topMat);
+      (fold.scale.set(HC.bsx * 0.78, HC.bsy * 0.6, HC.bsz * 0.8), fold.position.set(0, HC.by + 0.045, HC.bz + 0.012), hd.add(fold));
+      ((this.hood = hd), s.chest.add(hd));
       for (let o of [-1, 1]) {
         let a = capsule(0.005, 0.11, stdMat(15921906, 0.8));
         (a.position.set(o * 0.032, -0.055, 0.1), (a.rotation.x = -0.12), s.chest.add(a), (this.strings = this.strings || []).push(a));
@@ -8444,6 +8447,7 @@ var Body = class {
       ((s1.position.y = -L * 0.25), f.add(s1));
       let j2 = new Group();
       ((j2.position.y = -L * 0.5), (j2.rotation.z = -a * 0.5), f.add(j2));
+      (g.userData.fingers ||= []).push({ f, j2, b1: f.rotation.z, b2: j2.rotation.z, a });
       let s2 = capsule(0.0074, L * 0.36, m);
       ((s2.position.y = -L * 0.22), j2.add(s2));
     });
@@ -8454,6 +8458,7 @@ var Body = class {
     let t2g = new Group();
     ((t2g.position.y = -0.04), (t2g.rotation.z = -a * 0.3), th.add(t2g));
     let t2 = capsule(0.0092, 0.018, m);
+    g.userData.thumb = { th, t2g, b1: th.rotation.z, b2: t2g.rotation.z, a };
     return ((t2.position.y = -0.016), t2g.add(t2), g);
   }
   makeFoot(t) {
@@ -8644,6 +8649,20 @@ var Body = class {
     let g = this.torso.geometry;
     ((this.torso.geometry = torsoGeo(0.92)), g.dispose());
   }
+  // 손을 오므리는 정도(0: 평소, 1: 꽉 쥠)
+  grip(k) {
+    for (let h of this.hands || []) {
+      for (let F of h.userData.fingers || [])
+        ((F.f.rotation.z = F.b1 - F.a * 0.55 * k), (F.j2.rotation.z = F.b2 - F.a * 0.75 * k));
+      let T = h.userData.thumb;
+      T &&
+        (T.bx === void 0 && (T.bx = T.th.rotation.x),
+        (T.th.rotation.z = T.b1 - T.a * THUMB_G.z * k),
+        (T.th.rotation.x = T.bx + THUMB_G.x * k),
+        (T.th.rotation.y = T.a * (THUMB_G.y || 0) * k),
+        (T.t2g.rotation.z = T.b2 - T.a * THUMB_G.z2 * k));
+    }
+  }
   applyPose(t) {
     let e = this.j;
     (e.hips.position.set(t.hipX || 0, t.hipY, t.hipZ || 0),
@@ -8661,7 +8680,7 @@ var Body = class {
         a = t.legs[s];
       (e["sh" + n].rotation.set(o.x, o.y || 0, r * o.z),
         e["el" + n].rotation.set(o.el, 0, 0),
-        e["hand" + n].rotation.set(o.hx || 0, 0, r * (o.hz || 0)),
+        e["hand" + n].rotation.set(o.hx || 0, r * (o.hy || 0), r * (o.hz || 0)),
         e["leg" + n].rotation.set(a.x, 0, r * (a.z || 0)),
         e["knee" + n].rotation.set(a.kn, 0, 0),
         e["ankle" + n].rotation.set(a.an || 0, 0, 0));
@@ -8670,6 +8689,7 @@ var Body = class {
 };
 // ───────── 모자 ─────────
 // 머리 대신 모자를 씌워 내보낸다. 머리를 단위 구로 보고 만든 뒤 머리 타원체 크기에 맞춰 늘린다.
+var HOOD_CFG = { r: 0.078, t: 0.024, tilt: 0.55, y: 0.05, z: -0.01, sx: 1.12, bsx: 0.95, bsy: 0.9, bsz: 0.5, by: -0.045, bz: -0.105 };
 var HAT_KINDS = ["fedora", "cap", "beanie", "hardhat", "bucket", "beret", "straw"];
 // 면도칼로 뚜껑을 날린 머리에 씌울 때: 테 아래 끝 높이(모자 좌표)와 앞뒤로 젖히는 각도
 var HAT_LOBO = {
@@ -11399,19 +11419,23 @@ ui.mute.addEventListener("pointerdown", (i) => i.stopPropagation());
 ui.tools = byId("tools");
 // ───────── 돈·가게 ─────────
 // 처음엔 핀셋만 있다. 한 사람을 끝내 내보내면 돈을 받고, 그 돈으로 한 번에 더 많이 뽑는 도구를 산다.
-var PAY = 30000,
+var PAY = 300000,
   SHOP = {
     tweezers: { price: 0, name: "핀셋", desc: "한 번에 한 가닥" },
-    clamp: { price: 30000, name: "집게", desc: "한 번에 여러 가닥" },
-    tape: { price: 30000, name: "테이프", desc: "넓게 한 움큼" },
-    glove: { price: 30000, name: "목장갑", desc: "손으로 크게 쥐어뜯기" },
-    rake: { price: 60000, name: "갈퀴", desc: "한쪽을 통째로 긁어 뽑기" },
-    razor: { price: 60000, name: "면도칼", desc: "눈썹 위를 한 번에 날리기" },
-    money: { price: 300000, name: "돈뭉치", desc: "한 사람에게 쥐여 주기" },
+    clamp: { price: 300000, name: "집게", desc: "한 번에 여러 가닥" },
+    tape: { price: 300000, name: "테이프", desc: "넓게 한 움큼" },
+    glove: { price: 300000, name: "목장갑", desc: "손으로 크게 쥐어뜯기" },
+    rake: { price: 600000, name: "갈퀴", desc: "한쪽을 통째로 긁어 뽑기" },
+    razor: { price: 600000, name: "면도칼", desc: "눈썹 위를 한 번에 날리기" },
+    money: { price: 5000000, name: "돈뭉치", desc: "한 사람에게 쥐여 주기" },
   },
   SHOP_HINT = "번 돈으로 새 도구를 살 수 있어요",
   ROT_HINT = "오른쪽 동그라미를 밀어서 돌려 보세요",
   RAZOR_HINT = "눈썹 위를 가로로 쭉 그으세요";
+// 도구 칸처럼 좁은 자리: 30만원, 500만원
+function shortWon(n) {
+  return n >= 10000 && n % 10000 === 0 ? (n / 10000).toLocaleString("ko-KR") + "만원" : won(n);
+}
 function won(n) {
   return n.toLocaleString("ko-KR") + "원";
 }
@@ -11443,7 +11467,7 @@ function refreshShop() {
     (b.classList.toggle("locked", !own),
       b.classList.toggle("afford", !own && inOrder(k) && game.money >= sh.price),
       b.classList.toggle("off", k === "razor" && game.state === "brain"),
-      (b.querySelector(".price").textContent = own ? "" : won(sh.price)),
+      (b.querySelector(".price").textContent = own ? "" : shortWon(sh.price)),
       b.setAttribute("aria-label", own ? sh.name : sh.name + " " + won(sh.price)));
   }
   ((ui.moneyN.textContent = won(game.money)), updateShopButton());
@@ -11632,6 +11656,7 @@ function saveGame() {
       SAVE_KEY,
       JSON.stringify({
         money: game.money,
+        econ: 2,
         owned: game.owned,
         tool: game.tool,
         done: game.done,
@@ -11653,7 +11678,7 @@ function loadGame() {
   if (DEBUG && !params.has("save")) return;
   let d = readSave();
   if (!d) return;
-  typeof d.money === "number" && isFinite(d.money) && (game.money = Math.max(0, Math.floor(d.money)));
+  typeof d.money === "number" && isFinite(d.money) && (game.money = Math.max(0, Math.floor(d.money)) * (d.econ === 2 ? 1 : 10));
   if (d.owned) for (let k of TOOL_KEYS) game.owned[k] = k === "tweezers" || !!d.owned[k];
   TOOL_KEYS.includes(d.tool) && game.owned[d.tool] && (game.tool = d.tool);
   typeof d.done === "number" && isFinite(d.done) && (game.done = Math.max(0, Math.floor(d.done)));
@@ -14633,10 +14658,10 @@ function updateGlints(dt) {
   }
 }
 // ───────── 돈뭉치 ─────────
-var GIFT_PRICE = 300000,
-  GIFT_ZOOM = 0.5,
+var GIFT_PRICE = 5000000,
+  GIFT_ZOOM = 0.82,
   GIFT_BOW0 = 1.7,
-  GIFT_ARM = { x: -0.5, y: 0.8, z: -0.2, el: -1.8, hx: 0, hz: 0.25 },
+  GIFT_ARM = { x: -0.62, y: 0.4, z: -0.1, el: -1.72, hx: 0, hy: 1.5, hz: 0.8 },
   GIFT_HOLD = { x: 0, y: -0.06, z: 0.03, rx: 0, ry: 0, rz: 0 };
 function refreshMoneyBtn(b) {
   let show = !!game.owned.razor,
@@ -14646,7 +14671,7 @@ function refreshMoneyBtn(b) {
   (b.classList.toggle("locked", !on),
     b.classList.toggle("afford", can && !on),
     b.classList.toggle("on", on),
-    (b.querySelector(".price").textContent = "30만원"),
+    (b.querySelector(".price").textContent = shortWon(GIFT_PRICE)),
     b.setAttribute("aria-label", "돈뭉치 " + won(GIFT_PRICE)));
   if (on) for (let t of ui.tools.querySelectorAll("button")) t.dataset.tool !== "money" && t.classList.remove("on");
 }
@@ -14674,45 +14699,132 @@ function giveMoney() {
   ((game.money -= GIFT_PRICE), (game.moneyArmed = !1), (game.gifts = (game.gifts || 0) + 1), refreshShop(), saveGame(), hideHint());
   for (let t of ui.tools.querySelectorAll("button")) t.classList.toggle("on", t.dataset.tool === game.tool);
   ((P.S.happyT = 1), (P.giftK = 0), (P.yawT = Math.round(P.yaw / (Math.PI * 2)) * Math.PI * 2), (P.ctl.headJerk = 0.6));
-  let b = makeMoneyBundle(),
-    hand = P.body.j.handR;
-  (b.position.set(GIFT_HOLD.x, GIFT_HOLD.y, GIFT_HOLD.z), b.rotation.set(GIFT_HOLD.rx, GIFT_HOLD.ry, GIFT_HOLD.rz), hand.add(b), (P.bundle = b));
+  let b = makeMoneyBundle();
+  P.root.updateMatrixWorld(!0);
+  let from = camera.position.clone().addScaledVector(camera.getWorldDirection(new Vector3()), 0.45);
+  from.y -= 0.12;
+  (P.root.add(b), (P.bundle = b), (P.bundleMode = "palms"), (P.bundleFrom = P.root.worldToLocal(from)), (P.bundleT = 0));
   (sound.play("paper", 0, 0.8), setTimeout(() => sound.play("soft", 0, 0.6), 90), vibe(22));
   setState("gift");
 }
+var THUMB_G = { x: 1.6, y: 0, z: 0.35, z2: 0.6 },
+  GRIP_K = 0.3;
+var _pa = new Vector3(),
+  _pb = new Vector3(),
+  _pm = new Matrix4();
+function placeBundle(P, dt) {
+  let L = P.body.j.handL,
+    R = P.body.j.handR;
+  (P.root.updateMatrixWorld(!0), _pm.copy(P.root.matrixWorld).invert());
+  // 손바닥 한가운데(손 좌표 0,-0.05,0)의 중간 위
+  (_pa.set(0, -0.05, 0).applyMatrix4(L.matrixWorld).applyMatrix4(_pm), _pb.set(0, -0.05, 0).applyMatrix4(R.matrixWorld).applyMatrix4(_pm));
+  let tgt = _pa.add(_pb).multiplyScalar(0.5);
+  tgt.y += 0.03;
+  P.bundleT = Math.min(1, (P.bundleT || 0) + (dt || 0) / 0.32);
+  let k = easeOutCubic(P.bundleT),
+    b = P.bundle;
+  (b.position.lerpVectors(P.bundleFrom, tgt, k),
+    (b.position.y += Math.sin(k * Math.PI) * 0.06),
+    b.rotation.set(lerp(-0.9, 0.32, k), lerp(0.5, 0, k), lerp(0.4, 0, k)));
+  P.bundleT >= 1 && !P.bundleLanded && ((P.bundleLanded = !0), sound.play("soft", 0, 0.7), vibe(14));
+}
 var moneyTex = null;
+function billCanvas() {
+  // 이름 없는 노란 지폐: 실제 지폐 도안(인물·문양)은 쓰지 않고, 지폐다운 결만 그린다
+  let cv = makeCanvas(512, 228),
+    x = cv.getContext("2d"),
+    W = 512,
+    H = 228;
+  let gr = x.createLinearGradient(0, 0, W, H);
+  (gr.addColorStop(0, "#fbe7a1"), gr.addColorStop(0.5, "#f6cf6c"), gr.addColorStop(1, "#eeb14a"), (x.fillStyle = gr), x.fillRect(0, 0, W, H));
+  // 가는 물결 무늬(지폐 바탕 결)
+  x.lineWidth = 0.8;
+  for (let k = 0; k < 46; k++) {
+    x.strokeStyle = k % 2 ? "rgba(190,120,30,.16)" : "rgba(255,255,255,.22)";
+    x.beginPath();
+    for (let u = 0; u <= W; u += 6) {
+      let v = 6 + k * 4.8 + Math.sin(u * 0.045 + k * 0.6) * 3.2;
+      u ? x.lineTo(u, v) : x.moveTo(u, v);
+    }
+    x.stroke();
+  }
+  // 테두리 장식
+  ((x.strokeStyle = "#b5741f"), (x.lineWidth = 4), x.strokeRect(9, 9, W - 18, H - 18));
+  ((x.strokeStyle = "rgba(181,116,31,.7)"), (x.lineWidth = 1.5), x.strokeRect(17, 17, W - 34, H - 34));
+  for (let u = 26; u < W - 20; u += 14)
+    (x.beginPath(), x.arc(u, 17, 3, 0, Math.PI * 2), x.arc(u, H - 17, 3, 0, Math.PI * 2), (x.fillStyle = "rgba(181,116,31,.35)"), x.fill());
+  // 왼쪽 큰 원 무늬(여러 겹 동심원 + 꽃잎)
+  let cx = 140,
+    cy = 114;
+  for (let r = 70; r > 8; r -= 6) ((x.strokeStyle = r % 12 ? "rgba(170,100,25,.55)" : "rgba(255,245,215,.8)"), (x.lineWidth = 1.6), x.beginPath(), x.arc(cx, cy, r, 0, Math.PI * 2), x.stroke());
+  for (let k = 0; k < 24; k++) {
+    let a = (k / 24) * Math.PI * 2;
+    ((x.strokeStyle = "rgba(160,92,20,.45)"), x.beginPath(), x.ellipse(cx + Math.cos(a) * 40, cy + Math.sin(a) * 40, 20, 7, a, 0, Math.PI * 2), x.stroke());
+  }
+  // 오른쪽 빈 창(비침 무늬 자리)
+  let wg = x.createRadialGradient(392, 110, 8, 392, 110, 58);
+  (wg.addColorStop(0, "rgba(255,252,235,.85)"), wg.addColorStop(1, "rgba(255,248,220,0)"), (x.fillStyle = wg), x.beginPath(), x.ellipse(392, 110, 52, 64, 0, 0, Math.PI * 2), x.fill());
+  // 세로 은색 띠
+  let sg = x.createLinearGradient(286, 0, 304, 0);
+  (sg.addColorStop(0, "#e9e2c9"), sg.addColorStop(0.5, "#fffbe9"), sg.addColorStop(1, "#d8cba4"), (x.fillStyle = sg), x.fillRect(286, 12, 18, H - 24));
+  // 액면 숫자
+  ((x.fillStyle = "#93561a"), (x.font = "bold 38px sans-serif"), x.fillText("50000", 30, 58));
+  ((x.font = "bold 46px sans-serif"), (x.textAlign = "right"), x.fillText("50000", W - 30, H - 30));
+  ((x.font = "bold 20px sans-serif"), x.fillText("오만원", W - 34, 52));
+  ((x.font = "15px monospace"), (x.fillStyle = "rgba(120,60,20,.8)"), x.fillText("AB 0315742 C", W - 34, 80));
+  return cv;
+}
+function bandCanvas() {
+  // 띠지: 흰 종이에 갈색 두 줄과 금액 표시
+  let cv = makeCanvas(256, 64),
+    x = cv.getContext("2d");
+  ((x.fillStyle = "#f8f4ea"), x.fillRect(0, 0, 256, 64));
+  ((x.fillStyle = "#a5532b"), x.fillRect(0, 6, 256, 5), x.fillRect(0, 53, 256, 5));
+  // 오만원권 백 장 = 오백만 원
+  ((x.fillStyle = "#6d3a1f"), (x.font = "bold 19px sans-serif"), (x.textAlign = "center"), x.fillText("₩5,000,000", 128, 39));
+  return cv;
+}
 function makeMoneyBundle() {
   if (!moneyTex) {
-    // 윗면: 이름 없는 노란 지폐(실제 지폐 도안은 쓰지 않는다), 옆면: 겹겹이 쌓인 종이 결
-    let cv = makeCanvas(256, 112),
-      x = cv.getContext("2d");
-    let gr = x.createLinearGradient(0, 0, 256, 112);
-    (gr.addColorStop(0, "#f9df8a"), gr.addColorStop(1, "#eab64b"), (x.fillStyle = gr), x.fillRect(0, 0, 256, 112));
-    ((x.strokeStyle = "#b9802a"), (x.lineWidth = 3), x.strokeRect(7, 7, 242, 98));
-    ((x.lineWidth = 1.2), x.strokeRect(13, 13, 230, 86));
-    for (let k = 0; k < 7; k++) (x.beginPath(), x.ellipse(70, 56, 34 - k * 4, 26 - k * 3, 0, 0, Math.PI * 2), x.stroke());
-    ((x.fillStyle = "rgba(255,255,255,.35)"), x.beginPath(), x.ellipse(190, 56, 30, 30, 0, 0, Math.PI * 2), x.fill());
-    ((x.fillStyle = "#a86c1f"), (x.font = "bold 22px sans-serif"), x.fillText("50000", 168, 98));
-    let top = new CanvasTexture(cv);
-    top.colorSpace = SRGBColorSpace;
-    let cs = makeCanvas(128, 32),
-      y = cs.getContext("2d");
-    ((y.fillStyle = "#f3ead3"), y.fillRect(0, 0, 128, 32));
-    for (let k = 0; k < 32; k += 2) ((y.fillStyle = k % 4 ? "#e0d2b0" : "#efe4c8"), y.fillRect(0, k, 128, 1));
-    let side = new CanvasTexture(cs);
-    side.colorSpace = SRGBColorSpace;
-    moneyTex = { top, side };
+    let top = new CanvasTexture(billCanvas());
+    ((top.colorSpace = SRGBColorSpace), (top.anisotropy = 4));
+    let band = new CanvasTexture(bandCanvas());
+    band.colorSpace = SRGBColorSpace;
+    moneyTex = {
+      top,
+      band,
+      billM: new MeshStandardMaterial({ map: top, roughness: 0.62 }),
+      edgeM: new MeshStandardMaterial({ color: 0xf3dc9c, roughness: 0.85 }),
+      edgeM2: new MeshStandardMaterial({ color: 0xe8c983, roughness: 0.85 }),
+      bandM: new MeshStandardMaterial({ map: band, roughness: 0.7 }),
+      bandEdge: new MeshStandardMaterial({ color: 0xf1ebdd, roughness: 0.75 }),
+    };
+    for (let m of ["billM", "edgeM", "edgeM2", "bandM", "bandEdge"]) moneyTex[m].userData.shared = !0;
   }
-  let g = new Group(),
-    W = 0.15,
+  let T = moneyTex,
+    g = new Group(),
+    W = 0.154,
     D = 0.068,
-    H = 0.032,
-    sideM = new MeshStandardMaterial({ map: moneyTex.side, roughness: 0.85 }),
-    topM = new MeshStandardMaterial({ map: moneyTex.top, roughness: 0.6 }),
-    box = new Mesh(new BoxGeometry(W, H, D), [sideM, sideM, topM, topM, sideM, sideM]);
-  ((box.castShadow = !0), g.add(box));
-  let band = new Mesh(new BoxGeometry(0.03, H + 0.003, D + 0.003), new MeshStandardMaterial({ color: 0xf4efe6, roughness: 0.7 }));
-  g.add(band);
+    N = 26,
+    th = 0.00105,
+    sheet = new BoxGeometry(W, th, D);
+  // 낱장 백 장을 스물여섯 겹으로 쌓고, 장마다 조금씩 어긋나게 해서 옆면에 종이 결이 보이게 한다
+  for (let k = 0; k < N; k++) {
+    let top = k === N - 1,
+      m = new Mesh(sheet, top ? [T.edgeM, T.edgeM, T.billM, T.billM, T.edgeM, T.edgeM] : k % 3 ? T.edgeM : T.edgeM2);
+    (m.position.set((Math.random() - 0.5) * 0.0024, th * (k + 0.5) - (N * th) / 2, (Math.random() - 0.5) * 0.0018),
+      (m.rotation.y = (Math.random() - 0.5) * 0.018),
+      (m.castShadow = k === 0 || top),
+      g.add(m));
+  }
+  // 맨 아래 장도 지폐 면이 보이게
+  let bottom = new Mesh(new PlaneGeometry(W, D), T.billM);
+  ((bottom.rotation.x = Math.PI / 2), (bottom.position.y = -(N * th) / 2 - 1e-4), g.add(bottom));
+  // 띠지: 가운데를 한 바퀴 두른다
+  let bh = N * th + 0.0022,
+    band = new Mesh(new BoxGeometry(0.032, bh, D + 0.0022), [T.bandEdge, T.bandEdge, T.bandM, T.bandM, T.bandEdge, T.bandEdge]);
+  ((band.position.x = -0.012), g.add(band));
+  g.traverse((o) => o.isMesh && (o.geometry.userData.shared = o.geometry === sheet ? !1 : o.geometry.userData.shared));
   return g;
 }
 var DEEP_RATE = 0.09,
@@ -15101,10 +15213,13 @@ function applyStationPose(i, t, e) {
         (A.z = lerp(A.z, GIFT_ARM.z, g)),
         (A.el = lerp(A.el, GIFT_ARM.el, g)),
         (A.hx = lerp(A.hx || 0, GIFT_ARM.hx, g)),
-        (A.hz = lerp(A.hz || 0, GIFT_ARM.hz, g)));
+        (A.hz = lerp(A.hz || 0, GIFT_ARM.hz, g)),
+        (A.hy = lerp(A.hy || 0, GIFT_ARM.hy || 0, g)));
     }
   }
   i.body.applyPose(a);
+  // 두 손바닥 위에 돈뭉치를 얹는다(날아와서 손에 내려앉는 동안 포함)
+  i.bundle && i.bundleMode === "palms" && (i.body.grip(GRIP_K * smoothstep(0.5, 1, i.giftK || 0)), placeBundle(i, t));
 }
 var Vd = new Vector3(),
   Dw = new Matrix4();
@@ -15275,6 +15390,8 @@ function updateHatDrop(p, dt) {
   s > 1 && ((H.done = !0), (h.position.y = H.y0), h.scale.copy(H.s0));
 }
 function startLeave(i, gift) {
+  // 돈뭉치는 오른손에 쥔 채 걸어 나간다
+  i.bundle && i.bundleMode === "palms" && (i.body.j.handR.attach(i.bundle), (i.bundleMode = "hand"));
   (gift || setTimeout(pay, 450),
     (game.cur = null),
     game.done++,
@@ -15635,6 +15752,8 @@ DEBUG &&
     G: game,
     GA: GIFT_ARM,
     GH: GIFT_HOLD,
+    TG: THUMB_G,
+    setGripK(v) { GRIP_K = v; },
     camera: camera,
     sound: sound,
     THREE: qi,
