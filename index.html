@@ -11474,12 +11474,16 @@ var params = new URLSearchParams(location.search),
     powerPreference: touchGraphics ? "default" : "high-performance",
     preserveDrawingBuffer: DEBUG,
   });
-let qualityDrop = 0;
+const resolutionStep = 0.25;
+let qualityLevel = 0, maxQualityLevel = 0;
 function resizeDrawingBuffer() {
   const dpr = window.devicePixelRatio || 1;
   const limit = touchGraphics ? Math.min(1.25, Math.sqrt(1000000 / (innerWidth * innerHeight))) : 2;
   const ceiling = Math.min(dpr, limit, DEBUG ? 1 : Infinity);
-  const ratio = LITE ? 0.5 : Math.min(ceiling, Math.max(touchGraphics ? 0.8 : 1, ceiling - qualityDrop));
+  const floor = Math.min(ceiling, touchGraphics ? 0.8 : 1);
+  maxQualityLevel = Math.ceil((ceiling - floor) / resolutionStep);
+  // 화면을 펼쳐 상한이 낮아져도, 다시 접었을 때 적용할 기존 단계를 보존한다.
+  const ratio = LITE ? 0.5 : Math.max(floor, ceiling - qualityLevel * resolutionStep);
   renderer.setDrawingBufferSize(innerWidth, innerHeight, ratio);
 }
 resizeDrawingBuffer();
@@ -15792,6 +15796,7 @@ function updateHover() {
   toolTip.tip.copy(screenToWorld(pointer.x, pointer.y, toolDepth(pointer.x, pointer.y, k)));
 }
 window.addEventListener("resize", () => {
+  resetResolutionSamples();
   (resizeDrawingBuffer(),
     (camera.aspect = innerWidth / innerHeight),
     camera.updateProjectionMatrix(),
@@ -15869,27 +15874,60 @@ canvas.addEventListener("webglcontextrestored", () => {
 });
 ui.reload.addEventListener("click", () => location.reload());
 var frameId = 0, lastFrameT = performance.now(), nextFrameDue = 0, lastInterval = 0, nextShadowAt = 0;
-const perf = { elapsed: 0, budget: 0, count: 0 };
+const resolutionWindowMs = 2500, firstRecoveryMs = 30000, maxRecoveryMs = 480000;
+const perf = { elapsed: 0, budget: 0, activeElapsed: 0, activeBudget: 0, worstRatio: 0 };
+// 같은 화질 경계에서 다시 감속하면 다음 상향에 필요한 안정 시간을 늘린다.
+const recoveryWaitByLevel = [];
+let slowWindows = 0, stableActiveMs = 0;
+function clearResolutionWindow() {
+  perf.elapsed = perf.budget = perf.activeElapsed = perf.activeBudget = perf.worstRatio = 0;
+}
+function resetResolutionSamples() {
+  clearResolutionWindow();
+  slowWindows = stableActiveMs = 0;
+}
 function resetFrameClock() {
   lastFrameT = performance.now();
   nextFrameDue = nextShadowAt = lastInterval = 0;
-  perf.elapsed = perf.budget = perf.count = 0;
+  resetResolutionSamples();
 }
 function scheduleFrame() {
   if (!frameId && !pageHidden && !contextLost && (jobs.length || (!game.titleUp && game.state !== "loading")))
     frameId = requestAnimationFrame(frame);
 }
-function adaptResolution(elapsed, budget) {
-  if (DEBUG || elapsed <= 0 || elapsed > 500) return;
-  perf.elapsed += elapsed;
+function adaptResolution(elapsed, budget, active) {
+  if (DEBUG || maxQualityLevel === 0 || elapsed <= 0) return;
+  // 긴 멈춤 한 번이 측정 구간 전체를 채우지 않게 하되, 연속된 느린 프레임은 감지한다.
+  const sample = Math.min(elapsed, 250);
+  perf.elapsed += sample;
   perf.budget += budget;
-  perf.count++;
-  if (perf.elapsed < 2500) return;
-  if (perf.count >= 5 && perf.elapsed > perf.budget * 1.35 && renderer.getPixelRatio() > (touchGraphics ? 0.8 : 1)) {
-    qualityDrop += 0.25;
-    resizeDrawingBuffer();
+  perf.worstRatio = Math.max(perf.worstRatio, elapsed / budget);
+  if (active) {
+    perf.activeElapsed += sample;
+    perf.activeBudget += budget;
   }
-  perf.elapsed = perf.budget = perf.count = 0;
+  if (perf.elapsed + 0.001 < resolutionWindowMs) return;
+
+  const slow = perf.elapsed > perf.budget * 1.35;
+  const smooth = perf.activeBudget > 0 && perf.worstRatio <= 2.5 &&
+    perf.elapsed <= perf.budget * 1.08 && perf.activeElapsed <= perf.activeBudget * 1.08;
+  slowWindows = slow ? slowWindows + 1 : 0;
+  // 30FPS 대기 시간으로 상향 조건을 채우지 않는다. 대기만 한 구간은 이전 안정 기록도 지운다.
+  stableActiveMs = smooth ? stableActiveMs + Math.min(perf.activeElapsed, perf.activeBudget) : 0;
+  clearResolutionWindow();
+
+  const visibleLevel = Math.min(qualityLevel, maxQualityLevel);
+  if (slowWindows >= 2 && visibleLevel < maxQualityLevel) {
+    qualityLevel++;
+    const previousWait = recoveryWaitByLevel[qualityLevel];
+    recoveryWaitByLevel[qualityLevel] = previousWait ? Math.min(previousWait * 4, maxRecoveryMs) : firstRecoveryMs;
+  } else if (visibleLevel > 0 && stableActiveMs + 0.001 >= recoveryWaitByLevel[visibleLevel]) {
+    qualityLevel = visibleLevel - 1;
+  } else {
+    return;
+  }
+  resetResolutionSamples();
+  resizeDrawingBuffer();
 }
 function frame(now) {
   frameId = 0;
@@ -15902,7 +15940,8 @@ function frame(now) {
   const resting = (game.state === "hair" || game.state === "brain") && game.idle > 1 &&
     !pointer.down && !viewDrag && !game.grab && !game.razor && !game.flyers.length && !game.sprays.length;
   const interval = touchGraphics ? 1000 / (resting ? 30 : 60) : 0;
-  if (interval !== lastInterval) { nextFrameDue = now; lastInterval = interval; }
+  const intervalChanged = interval !== lastInterval;
+  if (intervalChanged) { nextFrameDue = now; lastInterval = interval; }
   if (!interval || now + 0.8 >= nextFrameDue) {
     // 다음 목표 시각을 누적해 90·120Hz 화면에서도 장면의 실제 시간이 일정하게 흐르게 한다.
     if (interval) {
@@ -15911,7 +15950,7 @@ function frame(now) {
     }
     const elapsed = Math.max(0, now - lastFrameT);
     lastFrameT = now;
-    adaptResolution(elapsed, interval || 1000 / 45);
+    if (!intervalChanged) adaptResolution(elapsed, interval || 1000 / 45, !resting);
     const dt = Math.min(0.05, elapsed / 1000);
     let simDt = dt * (game.speed || 1);
     if (game.hitstop > 0) { game.hitstop -= dt; simDt *= 0.12; }
