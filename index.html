@@ -10721,16 +10721,10 @@ var MOUTH_PCM_RATE = 24000,
 // ───────────────────────────────────────────────────────────────────────────
 // 씹는 소리 엔진. 실제 사람이 씹는 녹음을 한 번 씹을 때마다의 조각으로 잘라 쓴다.
 // 녹음은 바로 위 MOUTH_PCM에 들어 있다(파일 하나만 열어도 소리가 나게).
-// 입 안에 남은 양(food, 가닥)과 쉬지 않고 씹어 온 정도(drone)로 소리가 정해진다.
-//  · 한 가닥: 입 다물고 살짝 우물우물 — 작고 먹먹하게, 두세 번 씹고 끝
-//  · 여러 가닥: 입술이 떨어지는 쩝·짭이 섞이며 커지고 선명해진다. 많을수록 오래 씹는다
-//  · 쉬지 않고 계속 먹으면: 씹는 소리가 겹겹이 깔리며 백색소음처럼 끊이지 않는다
-// 턱이 닫히는 순간(beat)을 기록해 두어 진행자 얼굴의 턱 움직임도 소리에 맞춘다.
-// ───────────────────────────────────────────────────────────────────────────
-var MOUTH_LEVEL = 0.2, // 입 소리 전체 크기
-  MOUTH_BED = 1.4, // 계속 씹을 때 까는 소리의 최대 크기
-  MOUTH_FULL = 140, // 입에 들어가는 최대치(가닥)
-  MOUTH_HOLD = 2.5; // 입이 비어도 이 시간 안에 또 먹으면 쉬지 않고 먹는 걸로 친다(초)
+// 입 안에 남은 양이 많으면 더 무겁고 느리게, 더 여러 번 씹는다.
+// 녹음의 강세와 진행자의 턱 닫힘에 같은 시각을 쓴다.
+var MOUTH_LEVEL = 0.2,
+  MOUTH_FULL = 140;
 // 녹음에서 잘라 쓸 조각: [시작, 턱이 닫히는 순간, 끝(초), 크기 맞춤]
 var MOUTH_CUTS = {
   // 입 다문 채 우물거리는 덩어리(혀와 침이 뭉개지는 소리)
@@ -10763,24 +10757,21 @@ function mouthPCM(ctx) {
   }
   return buf;
 }
-// 한 번 씹을 때 줄어드는 양: 1가닥 세 번, 3가닥 다섯 번, 12가닥 아홉 번, 50가닥 열네 번, 가득 차면 스무 번쯤
-var mouthBite = (F) => 0.2 + 0.3 * Math.pow(F, 0.92);
+// 한입을 여러 번에 나눠 씹는다. 양이 줄면 평소 박자로 돌아온다.
+var mouthBite = (food) => 0.2 + 0.3 * Math.pow(food, 0.8);
+var mouthFullness = (food) => Math.min(1, Math.log2(1 + food) / Math.log2(49));
+var chewPeriod = (food) => 0.46 + 0.16 * mouthFullness(food);
 var MouthNoise = class {
   constructor(sound) {
     this.sound = sound;
     this.ctx = null;
     this.bank = null;
     this.food = 0; // 입 안에 남은 양(가닥)
-    this.drone = 0; // 쉬지 않고 씹어 온 정도 0~1
-    this.level = 0; // 지금 씹는 세기 0~1(부드럽게 따라감)
-    this.idle = 9; // 입이 빈 채로 지난 시간
     this.next = 0; // 다음 턱 닫힘 시각(오디오 시간)
-    this.period = 0.5;
     this.count = 0;
     this.beats = []; // [{t, i, p, o}] 최근 턱 닫힘(시각, 번호, 주기, 입을 벌렸는지)
     this.live = new Set();
     this.last = {};
-    this.bed = null;
     this.close = 0; // 이 시각까지는 진행자 입을 정면에서 비추는 중
   }
   attach(ctx, out) {
@@ -10789,17 +10780,6 @@ var MouthNoise = class {
     this.bus = ctx.createGain();
     this.bus.gain.value = MOUTH_LEVEL;
     this.bus.connect(out);
-    this.bedLP = ctx.createBiquadFilter();
-    this.bedLP.type = "lowpass";
-    this.bedLP.frequency.value = 1200;
-    this.bedLP.Q.value = 0.5;
-    this.bedHP = ctx.createBiquadFilter();
-    this.bedHP.type = "highpass";
-    this.bedHP.frequency.value = 150;
-    this.bedHP.Q.value = 0.5;
-    this.bedGain = ctx.createGain();
-    this.bedGain.gain.value = 0;
-    this.bedHP.connect(this.bedLP).connect(this.bedGain).connect(this.bus);
     this.load();
   }
   // 녹음을 풀어 조각으로 잘라 둔다
@@ -10839,26 +10819,6 @@ var MouthNoise = class {
       },
       bank = {};
     for (const k in MOUTH_CUTS) bank[k] = MOUTH_CUTS[k].map(cut);
-    // 계속 씹을 때 까는 소리: 조각들을 엇박으로 촘촘히 겹쳐 11초짜리 고리로 만든다(양쪽 귀에 다른 순서)
-    const len = Math.round(11 * sr),
-      bed = ctx.createBuffer(2, len, sr),
-      pool = bank.squish.concat(bank.smack);
-    for (let c = 0; c < 2; c++) {
-      const d = bed.getChannelData(c);
-      let t = Math.random() * 0.2 * sr,
-        last = -1;
-      while (t < len) {
-        let k = Math.floor(Math.random() * pool.length);
-        k === last && (k = (k + 1) % pool.length);
-        last = k;
-        const g = pool[k].b.getChannelData(0),
-          amp = 0.55 + 0.45 * Math.random(),
-          s0 = Math.round(t);
-        for (let i = 0; i < g.length; i++) d[(s0 + i) % len] += g[i] * amp;
-        t += (0.09 + Math.random() * 0.13) * sr;
-      }
-    }
-    bank.bed = bed;
     this.bank = bank;
   }
   // 입에 넣는다. 갈퀴처럼 수천 가닥이 들어와도 입은 정해진 만큼만 찬다
@@ -10866,7 +10826,6 @@ var MouthNoise = class {
     if (!(n > 0)) return;
     const add = n <= 50 ? n : 50 + 4 * Math.sqrt(n - 50);
     this.food = Math.min(MOUTH_FULL, this.food + add);
-    this.idle = 0;
     const now = this.now();
     if (this.next < now + 0.04) this.next = now + 0.06 + Math.random() * 0.05;
   }
@@ -10878,14 +10837,12 @@ var MouthNoise = class {
     if (!(n > this.food)) return;
     const was = this.food;
     this.food = Math.min(MOUTH_FULL, n);
-    this.idle = 0;
     if (was <= 0 && this.next < now + 0.04) this.next = now + 0.06 + Math.random() * 0.05;
   }
-  // 손님이 나갈 때: 씹던 걸 멈춘다(이미 나온 소리는 자연스럽게 끝까지 울리고, 깔린 소리는 곧 잦아든다)
+  // 손님이 나가면 남은 것을 삼킨다. 마지막 입소리는 자연스럽게 끝난다.
   finish() {
     this.food = 0;
     this.close = 0;
-    this.idle = Math.max(this.idle, MOUTH_HOLD);
   }
   // 화면을 내리거나 소리를 끌 때: 울리고 있는 것까지 바로 끊는다(먹던 양은 그대로)
   halt() {
@@ -10895,39 +10852,19 @@ var MouthNoise = class {
       } catch {}
     }
     this.live.clear();
-    if (this.bed) {
-      try {
-        this.bed.stop();
-      } catch {}
-      this.bed = null;
-    }
-    if (this.bedGain) this.bedGain.gain.value = 0;
+    this.next = 0;
     this.beats.length = 0;
   }
   now() {
     return this.ctx ? this.ctx.currentTime : performance.now() / 1000;
   }
-  // 입 안 양만으로 정해지는 세기: 1가닥 0.18, 3가닥 0.36, 12가닥 0.66, 48가닥 이상 1
-  foodLevel(F = this.food) {
-    return Math.min(1, Math.log2(1 + F) / Math.log2(49));
-  }
-  // 오래 쉬지 않고 먹으면 세기도 좀 오른다
-  intensity(F = this.food) {
-    return 1 - (1 - this.foodLevel(F)) * (1 - 0.3 * this.drone);
-  }
   tick(dt) {
     dt = Math.min(dt, 0.25);
-    const chewing = this.food > 0;
-    chewing ? (this.idle = 0) : (this.idle += dt);
-    // 한 가닥씩 띄엄띄엄 뽑아도 끊기지 않고 먹고 있으면 점점 겹겹이 깔린다. 손을 놓고 있으면 몇 초에 걸쳐 잦아든다
-    if (chewing || this.idle < MOUTH_HOLD) this.drone = Math.min(1, this.drone + dt * (1 / 40 + this.foodLevel() / 8));
-    else this.drone *= Math.exp(-dt / 4);
-    this.level += (this.intensity() - this.level) * (1 - Math.exp(-dt / 0.5));
     const live = this.ctx && this.ctx.state === "running" && this.sound.ok;
     if (!live) {
       // 소리가 꺼져 있어도 먹는 건 진행된다(소리만 안 낸다)
-      if (chewing) {
-        this.food = Math.max(0, this.food - (mouthBite(this.food) / 0.49) * dt);
+      if (this.food > 0) {
+        this.food = Math.max(0, this.food - (mouthBite(this.food) / chewPeriod(this.food)) * dt);
         this.food < 0.1 && (this.food = 0);
       }
       this.next = 0;
@@ -10937,45 +10874,29 @@ var MouthNoise = class {
     // 소리를 끈 채 먹다가 켠 경우처럼 박자 시각이 다른 시계로 잡혀 있으면 지금부터 다시 센다
     if (this.next > now + 1) this.next = now + 0.05;
     while (this.food > 0 && this.next < now + 0.2) this.chew(Math.max(this.next, now + 0.01));
-    this.updateBed(now);
   }
   // 턱이 한 번 닫히는 순간 t에 낼 소리
   chew(t) {
-    const F = this.food,
-      I = this.intensity(F),
-      P = (0.46 + 0.06 * I) * (0.93 + Math.random() * 0.14),
-      near = t < this.close + 0.25, // 진행자를 정면에서 비추는 중: 적게 물었어도 똑똑히 들린다
-      base = 0.2 + 0.8 * Math.pow(I, 1.6),
-      lvl = near ? 1.4 * Math.max(0.45, base) : base,
-      shut = 1900 * Math.pow(2, I) * (near ? 1.4 : 1), // 입 다문 소리는 볼 너머로 들리듯 먹먹하게(많이 물수록 덜 먹먹). 폰 스피커로도 들릴 만큼은 밝게
-      lips = 6000 * Math.pow(1.8, I), // 입을 벌린 쩝은 선명하게
-      open = Math.random() < smoothstep(0.15, 0.7, I);
-    if (open) {
-      // 쩝: 입술이 떨어지며 젖은 '쩝'. 많이 물었을수록 큰 '쩝!'이 바로 뒤에 붙기도 한다
-      this.play("smack", t, lvl * (0.85 + 0.25 * Math.random()), lips, 220);
-      Math.random() < 0.55 * I * I && this.play("spit", t + 0.04 + Math.random() * 0.08, lvl * (0.6 + 0.5 * I), lips * 1.3, 260);
-    } else {
-      // 우물: 입 다문 채 낮고 둔하게
-      this.play("squish", t, lvl, shut, 140);
-    }
-    // 많이 먹었거나 쉬지 않고 먹는 중이면 씹는 소리가 엇박으로 겹친다
-    const extra = 1.6 * Math.pow(I, 1.6) + 1.4 * this.drone * this.drone,
-      n = Math.min(5, Math.floor(extra) + (Math.random() < extra % 1 ? 1 : 0));
-    for (let k = 0; k < n; k++) {
-      const u = Math.random(),
-        kind = u < 0.2 + 0.45 * I ? "smack" : u < 0.93 || I < 0.5 ? "squish" : "spit",
-        g = lvl * (0.18 + 0.3 * Math.random()),
-        w = t + 0.06 + Math.random() * (P - 0.06);
-      kind === "squish" ? this.play(kind, w, g, shut, 140, 0.45) : this.play(kind, w, g, lips * 0.8, 220, 0.45);
-    }
-    this.beats.push({ t, i: this.count++, p: P, o: open ? 1 : 0 });
-    this.beats.length > 6 && this.beats.shift();
-    this.period = P;
-    this.food = Math.max(0, F - mouthBite(F) * (P / 0.49));
-    this.next = t + P;
+    const food = this.food;
+    const fullness = mouthFullness(food);
+    const period = chewPeriod(food) * (0.96 + Math.random() * 0.08);
+    const close = t < this.close;
+    const base = 0.2 + 0.8 * Math.pow(fullness, 1.6);
+    const gain = close ? 1.4 * Math.max(0.45, base) : base;
+    const open = Math.random() < 0.65 * smoothstep(0.15, 0.85, fullness);
+    let kind = "squish";
+    if (open) kind = fullness > 0.65 && Math.random() < 0.16 ? "spit" : "smack";
+    const lowpass = open ? 6200 + 2200 * fullness : (close ? 3200 : 2300) - 600 * fullness;
+    const rate = 1 - 0.10 * fullness + (Math.random() - 0.5) * 0.06;
+    this.play(kind, t, gain, lowpass, open ? 220 : 140, rate);
+
+    this.beats.push({ t, i: this.count++, p: period, o: open ? 1 : 0 });
+    if (this.beats.length > 6) this.beats.shift();
+    this.food = Math.max(0, food - mouthBite(food));
+    this.next = t + period;
     this.food < 0.1 && (this.food = 0);
   }
-  play(kind, when, gain, lp, hp, spread = 0.25) {
+  play(kind, when, gain, lp, hp, rate) {
     if (!this.bank || gain <= 0) return;
     const ctx = this.ctx,
       list = this.bank[kind];
@@ -10985,7 +10906,6 @@ var MouthNoise = class {
     this.last[kind] = i;
     const g = list[i],
       src = ctx.createBufferSource(),
-      rate = 0.94 + Math.random() * 0.12,
       h = ctx.createBiquadFilter(),
       f = ctx.createBiquadFilter(),
       v = ctx.createGain();
@@ -10998,13 +10918,7 @@ var MouthNoise = class {
     f.frequency.value = Math.min(lp, ctx.sampleRate * 0.45);
     f.Q.value = 0.6;
     v.gain.value = gain;
-    let node = src.connect(h).connect(f).connect(v);
-    if (ctx.createStereoPanner) {
-      const p = ctx.createStereoPanner();
-      p.pan.value = (Math.random() - 0.5) * spread;
-      node = node.connect(p);
-    }
-    node.connect(this.bus);
+    src.connect(h).connect(f).connect(v).connect(this.bus);
     const now = ctx.currentTime;
     let start = when - g.beat / rate,
       off = 0;
@@ -11023,24 +10937,6 @@ var MouthNoise = class {
     this.live.add(src);
     src.start(start, off);
   }
-  // 쉬지 않고 씹을 때 까는 소리. 입이 잠깐 비어도 MOUTH_HOLD초는 버틴다
-  updateBed(now) {
-    const on = this.bank && (this.food > 0 || this.idle < MOUTH_HOLD),
-      target = on ? MOUTH_BED * smoothstep(0.12, 1, this.drone) * (0.45 + 0.55 * this.level) : 0;
-    this.bedGain.gain.setTargetAtTime(target, now, on ? 0.35 : 0.22);
-    this.bedLP.frequency.setTargetAtTime(1800 * Math.pow(3, this.level), now, 0.3);
-    if (target > 0.002 && !this.bed) {
-      const src = this.ctx.createBufferSource();
-      src.buffer = this.bank.bed;
-      src.loop = true;
-      src.connect(this.bedHP);
-      src.start(now, Math.random() * this.bank.bed.duration);
-      this.bed = src;
-    } else if (this.bed && !on && this.idle > MOUTH_HOLD + 1.6) {
-      this.bed.stop();
-      this.bed = null;
-    }
-  }
   // 지금 씹는 게 입을 벌리는 쩝(1)인지 다문 우물(0)인지. 씹고 있지 않으면 null
   openness() {
     if (!this.ctx || !this.beats.length) return null;
@@ -11053,13 +10949,10 @@ var MouthNoise = class {
   cycle() {
     if (!this.ctx || !this.beats.length) return null;
     const now = this.ctx.currentTime;
-    let prev = null,
-      nxt = null;
-    for (const b of this.beats) b.t <= now ? (prev = b) : nxt || (nxt = b);
-    if (!prev) return null;
-    const end = nxt ? nxt.t : prev.t + prev.p;
-    if (!nxt && now > end) return null;
-    return prev.i + Math.min(1, (now - prev.t) / Math.max(0.05, end - prev.t));
+    let prev = null;
+    for (const b of this.beats) if (b.t <= now) prev = b;
+    if (!prev || now >= prev.t + prev.p) return null;
+    return prev.i + (now - prev.t) / prev.p;
   }
 };
 var Sound = class {
@@ -11147,7 +11040,7 @@ var Sound = class {
       h.start(e),
       h.stop(e + n + 0.02));
   }
-  // 입 소리(MouthNoise): 먹은 만큼 씹고, 쉬지 않고 먹으면 겹겹이 이어진다
+  // 새로 뽑은 가닥은 진행자가 씹던 한입에 더한다.
   eat(n) {
     this.mouth.feed(n);
   }
@@ -16058,7 +15951,7 @@ function drawOperator(shot, person, t) {
   const {host,cam,e,skin,mouth}=shot;
   const key=person.lastUsed || "tweezers", count=person.eaten || 0;
   const bulk=hostBulk(person);
-  const cycle=sound.mouthCycle() ?? (t*(2.22-bulk*0.39)+0.19);
+  const cycle = sound.mouthCycle() ?? (sound.ok ? 0 : t * (2.22 - bulk * 0.39) + 0.19);
   const bite=(1-Math.cos(2*Math.PI*cycle))/2;
   const glance=count?0:1-smoothstep(0.28,0.95,t);
 
