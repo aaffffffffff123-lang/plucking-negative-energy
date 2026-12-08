@@ -4654,174 +4654,186 @@ function i0(i, t, e, n, s, r, o, a, l = !0) {
   let c = new Mesh(new BoxGeometry(i, t, e), n);
   return (c.position.set(s, r, o), (c.castShadow = l), (c.receiveShadow = !0), a.add(c), c);
 }
-var ROOM = {
-  x0: -1.7,
-  x1: 1.7,
-  z0: 4,
-  z1: -16,
-  h: 2.75,
-};
-function makeRoom(i) {
-  let t = new Group();
-  i.add(t);
-  let e = new Rng(9),
-    n = ROOM.z0 - ROOM.z1,
-    s = (ROOM.z0 + ROOM.z1) / 2,
-    r = ROOM.x1 - ROOM.x0,
-    o = canvasTex(
-      512,
-      512,
-      (C, A, P) => {
-        ((C.fillStyle = "#e9e1d6"), C.fillRect(0, 0, A, P));
-        for (let F = 0; F < 4; F++)
-          for (let k = 0; k < 4; k++) {
-            let L = e.range(-6, 6);
-            ((C.fillStyle = `rgb(${233 + L},${225 + L},${214 + L})`),
-              C.fillRect(F * 128 + 1, k * 128 + 1, 126, 126));
-          }
-        for (let F = 0; F < 900; F++)
-          ((C.fillStyle = `rgba(150,130,110,${e.range(0.03, 0.08)})`),
-            C.fillRect(e.range(0, A), e.range(0, P), 2, 2));
-        C.fillStyle = "rgba(140,120,100,0.25)";
-        for (let F = 0; F <= 4; F++) (C.fillRect(F * 128, 0, 1.5, P), C.fillRect(0, F * 128, A, 1.5));
-      },
-      [r / 1.2, n / 1.2],
-    ),
-    a = new Mesh(
-      new PlaneGeometry(r, n),
-      Ri(16777215, 0.5, {
-        map: o,
-      }),
-    );
-  ((a.rotation.x = -Math.PI / 2), a.position.set(0, 0, s), (a.receiveShadow = !0), t.add(a));
-  let l = Ri(9226160, 0.6);
-  for (let C of [-0.5, 0.5]) {
-    let A = new Mesh(new PlaneGeometry(0.05, 15), l);
-    ((A.rotation.x = -Math.PI / 2), A.position.set(C, 0.002, -8.2), t.add(A));
-  }
-  let c = canvasTex(128, 128, (C) => {
-      (C.clearRect(0, 0, 128, 128), (C.fillStyle = "#f2b847"));
-      for (let [A, P] of [
-        [40, 1],
-        [88, -1],
-      ]) {
-        (C.save(),
-          C.translate(A, 70),
-          C.scale(P, 1),
-          C.beginPath(),
-          C.ellipse(0, 10, 13, 26, -0.08, 0, Math.PI * 2),
-          C.fill());
-        for (let F = 0; F < 5; F++)
-          (C.beginPath(),
-            C.ellipse(-9 + F * 4.6, -26 - Math.sin((F / 4) * Math.PI) * 4, 3.4, 4.2, 0, 0, Math.PI * 2),
-            C.fill());
-        C.restore();
-      }
-    }),
-    h = new MeshStandardMaterial({
-      map: c,
-      transparent: !0,
-      roughness: 0.5,
-      depthWrite: !1,
-    });
-  for (let C = 1; C < 13; C++) {
-    let A = new Mesh(new PlaneGeometry(0.42, 0.42), h);
-    ((A.rotation.x = -Math.PI / 2),
-      (A.rotation.z = Math.PI),
-      A.position.set(0, 0.003, WE(C) + 0.02),
-      t.add(A));
-  }
-  let u = Ri(12574928, 0.9),
-    d = Ri(16047307, 0.9),
-    f = new Mesh(new PlaneGeometry(n, ROOM.h), u);
-  ((f.rotation.y = Math.PI / 2),
-    f.position.set(ROOM.x0, ROOM.h / 2, s - 0.5),
-    (f.receiveShadow = !0),
-    t.add(f));
-  let p = new Mesh(new PlaneGeometry(n, ROOM.h), d);
-  ((p.rotation.y = -Math.PI / 2), p.position.set(ROOM.x1, ROOM.h / 2, s), (p.receiveShadow = !0), t.add(p));
-  let x = Ri(16776181, 0.45);
-  for (let C of [ROOM.x0 + 0.01, ROOM.x1 - 0.01])
-    (i0(0.02, 0.06, n, x, C, 1.1, s, t, !1), i0(0.02, 0.1, n, x, C, 0.05, s, t, !1));
-  for (let C = -2.2; C > -15; C -= 3.2) {
-    i0(0.04, 2.05, 0.95, Ri(16776696, 0.45), ROOM.x1 - 0.02, 1.03, C, t, !1);
-    let A = new Mesh(
-      new SphereGeometry(0.03, 12, 10),
-      Ri(13214819, 0.25, {
-        metalness: 1,
-      }),
-    );
-    (A.position.set(ROOM.x1 - 0.06, 1, C + 0.35), t.add(A));
-  }
-  let g = new Mesh(
-    new PlaneGeometry(r, n),
-    Ri(16512751, 0.9, {
-      emissive: 16183011,
-      emissiveIntensity: 0.82,
-    }),
-  );
-  ((g.rotation.x = Math.PI / 2), g.position.set(0, ROOM.h, s), t.add(g));
-  let m = new MeshStandardMaterial({
-    color: 16777215,
-    emissive: 16774886,
-    emissiveIntensity: 1.25,
+function studioCurtain(width,height) {
+  const curtain = new PlaneGeometry(width,height,Math.ceil(width*22),2), pos = curtain.attributes.position;
+  for (let i=0; i<pos.count; i++) pos.setZ(i, Math.cos(pos.getX(i)*22)*0.048 + Math.sin(pos.getX(i)*11)*0.017);
+  curtain.computeVertexNormals();
+  const drape = new Mesh(curtain, te(0x745d53,0.98));
+  return drape;
+}
+function studioLamp() {
+  const lamp = new Group();
+  const brass = te(0x866c46,0.42,0.45);
+  const stem = new Mesh(new CylinderGeometry(0.012,0.014,0.85,16),brass);
+  const shade = new Mesh(new CylinderGeometry(0.12,0.22,0.23,36),new MeshStandardMaterial({color:0xffda90,emissive:0xffb45e,emissiveIntensity:0.58,side:DoubleSide}));
+  shade.position.y=0.42; lamp.add(stem,shade); return lamp;
+}
+function studioMic() {
+  const mic = new Group(), graphite=te(0x29292d,0.62,0.16);
+  const grille = new Mesh(new CapsuleGeometry(0.038,0.067,8,24),te(0x2d2c30,0.94));
+  const noiseMap = Ci("mic-foam",128,128,(ctx,w,h)=>{
+    const im=ctx.createImageData(w,h), rng=new Rng(998);
+    for(let p=0;p<im.data.length;p+=4){ const v=rng.int(95,235); im.data[p]=im.data[p+1]=im.data[p+2]=v;im.data[p+3]=255; }
+    ctx.putImageData(im,0,0);
   });
-  for (let C = 2.5; C > ROOM.z1; C -= 1.6) {
-    let A = new Mesh(new PlaneGeometry(0.9, 0.42), m);
-    ((A.rotation.x = Math.PI / 2), A.position.set(0, ROOM.h - 0.005, C), t.add(A));
-  }
-  let y = Ri(14146528, 0.25, {
-      metalness: 0.9,
-    }),
-    v = Ri(7315414, 0.6, {
-      side: DoubleSide,
-    }),
-    _ = [];
-  for (let C of [-0.72, 0.72]) {
-    let A = null;
-    for (let P = -0.75; P > -14; P -= 1.5) {
-      let F = new Group();
-      F.position.set(C, 0, P);
-      let k = new Mesh(new CylinderGeometry(0.022, 0.022, 0.95, 12), y);
-      ((k.position.y = 0.475), (k.castShadow = !0));
-      let L = new Mesh(new CylinderGeometry(0.15, 0.16, 0.03, 20), y);
-      L.position.y = 0.015;
-      let U = new Mesh(new CylinderGeometry(0.035, 0.03, 0.05, 14), y);
-      if (((U.position.y = 0.97), F.add(k, L, U), t.add(F), _.push(F), A)) {
-        let H = Math.abs(A.z - P),
-          z = new Mesh(new PlaneGeometry(H, 0.05), v);
-        ((z.rotation.y = Math.PI / 2), z.position.set(C, 0.93, (A.z + P) / 2), t.add(z));
+  grille.material.map=noiseMap; grille.material.bumpMap=noiseMap; grille.material.bumpScale=0.001;
+  const barrel=new Mesh(new CylinderGeometry(0.035,0.032,0.107,24),graphite);
+  barrel.position.y=-0.1;
+  const band=new Mesh(new CylinderGeometry(0.037,0.037,0.009,24),te(0x686369,0.36,0.48)); band.position.y=-0.056;
+  const stand=new Mesh(new CylinderGeometry(0.009,0.011,0.28,16),graphite);stand.position.y=-0.27;
+  mic.add(grille,barrel,band,stand);mic.rotation.z=-0.12;
+  return mic;
+}
+function studioTimber() {
+  const rng = new Rng(720);
+  return canvasTex(512, 512, (ctx, width, height) => {
+    ctx.fillStyle = "#715043";
+    ctx.fillRect(0, 0, width, height);
+    for (let row = 0; row < 8; row++) {
+      const y = row * 64;
+      ctx.fillStyle = rng.pick(["#956f58", "#a88065", "#9c755c", "#ad876b"]);
+      ctx.fillRect(0, y + 2, width, 62);
+      for (let n = 0; n < 34; n++) {
+        const offset = y + rng.range(4, 60), bend = rng.range(-4, 4);
+        ctx.strokeStyle = n % 3 ? "rgba(81,49,35,.10)" : "rgba(245,212,173,.13)";
+        ctx.beginPath(); ctx.moveTo(0, offset);
+        ctx.bezierCurveTo(180, offset + bend, 330, offset - bend, width, offset);
+        ctx.stroke();
       }
-      A = {
-        z: P,
-      };
+      const joint = [68, 282, 159, 402][row % 4];
+      ctx.fillStyle = "rgba(66,41,32,.4)";
+      ctx.fillRect(joint, y + 1, 1.5, 63);
     }
+  }, [2, 4]);
+}
+
+function studioRug() {
+  const texture = canvasTex(384, 512, (ctx, w, h) => {
+    ctx.fillStyle = "#86776b"; ctx.fillRect(0, 0, w, h);
+    for (const [inset, color, weight] of [[6,"#ac9481",3],[15,"#605c56",7],[23,"#ae9883",2],[31,"#b09a88",3]]) {
+      ctx.strokeStyle = color; ctx.lineWidth = weight;
+      ctx.strokeRect(inset, inset, w - inset * 2, h - inset * 2);
+    }
+    ctx.strokeStyle = "#968679"; ctx.lineWidth = 2;
+    for (let row = 0; row < 6; row++) for (let col = 0; col < 4; col++) {
+      const x = 72 + col * 80, y = 69 + row * 75;
+      ctx.beginPath(); ctx.moveTo(x, y-21); ctx.lineTo(x+14, y);
+      ctx.lineTo(x, y+21); ctx.lineTo(x-14, y); ctx.closePath(); ctx.stroke();
+    }
+    ctx.fillStyle = "rgba(53,42,40,.10)";
+    for (let y = 0; y < h; y += 3) ctx.fillRect(0,y,w,1);
+  });
+  return Ri(0xffffff, 1, {map:texture});
+}
+
+function recorderScreen() {
+  // A quiet, static pair of audio tracks stays readable even when the laptop is small.
+  const texture = Ci("studio-recorder",256,160,(ctx,w,h) => {
+    ctx.fillStyle="#272c30"; ctx.fillRect(0,0,w,h);
+    ctx.fillStyle="#44494b"; ctx.fillRect(0,0,w,16);
+    ctx.fillStyle="#cd8675"; ctx.beginPath(); ctx.arc(12,8,3.5,0,Math.PI*2); ctx.fill();
+    const rng=new Rng(117);
+    for (const [lane,color] of [[56,"#a3b8a6"],[114,"#87a8a9"]]) {
+      ctx.fillStyle="#353c3d"; ctx.fillRect(8,lane-22,240,44);
+      ctx.fillStyle=color;
+      for(let x=12;x<242;x+=2) {
+        const amp=2+15*Math.abs(Math.sin(x*.038)*Math.cos(x*.079))*rng.range(.3,1.1);
+        ctx.fillRect(x,lane-amp,2,2*amp);
+      }
+    }
+    ctx.fillStyle="#c9a07c"; ctx.fillRect(169,21,1,127);
+  });
+  return new MeshBasicMaterial({map:texture});
+}
+
+function makeRoom(scene) {
+  const group = new Group();
+  scene.add(group);
+  const box = (w,h,d,mat,x,y,z) => i0(w,h,d,mat,x,y,z,group,false);
+  const wall = Ri(0xae9588, .96), trim = Ri(0x765b4d,.84);
+  const wood = Ri(0x98735b,.77), steel = Ri(0x3e3b3a,.59);
+  const floor = new Mesh(new PlaneGeometry(8.8,12),Ri(0xffffff,.88,{map:studioTimber()}));
+  floor.rotation.x = -Math.PI/2; floor.position.z = -2; floor.receiveShadow = true; group.add(floor);
+  const farDrape = studioCurtain(4.2,2.75);
+  farDrape.position.set(0,1.40,-7.84); group.add(farDrape);
+  const rug = new Mesh(new PlaneGeometry(2.16,2.94), studioRug());
+  rug.rotation.x = -Math.PI/2; rug.position.set(.02,.006,-.26); rug.receiveShadow = true; group.add(rug);
+
+  // The guest walks in along z and leaves through the open side on the left.
+  box(8.8,3,.10,wall,0,1.5,-8);
+  box(3.62,2.72,.12,wall,-2.59,1.36,-3.15);
+  box(3.96,2.72,.12,wall,2.42,1.36,-3.15);
+  box(1.22,.52,.12,wall,-.17,2.46,-3.15);
+  box(.07,2.23,.16,trim,-.80,1.115,-3.13);
+  box(.07,2.23,.16,trim,.46,1.115,-3.13);
+  box(1.33,.07,.16,trim,-.17,2.23,-3.13);
+  box(.08,2.8,8,wall,2.15,1.40,-.5);
+  const ceiling = Ri(0xb7a699,.98);
+  box(8.8,.08,12,ceiling,0,2.91,-2);
+
+  const drape = studioCurtain(1.78,2.51);
+  drape.position.set(-1.18,1.35,-1.65); group.add(drape);
+  const sideDrape = studioCurtain(1.38,2.51);
+  sideDrape.rotation.y = -.55; sideDrape.position.set(1.27,1.35,-2.3); group.add(sideDrape);
+
+  // The side desk holds an open laptop and a small warm lamp.
+  box(1.06,.05,.52,wood,.68,.91,-1.03);
+  for(const x of [.21,1.15]) for(const z of [-.83,-1.22]) box(.042,.89,.042,steel,x,.445,z);
+  const laptop = new Group(); laptop.position.set(.435,.941,-1.02); laptop.rotation.y = -.20; group.add(laptop);
+  i0(.34,.012,.21,steel,0,.006,0,laptop,false);
+  const lid = new Group(); lid.position.set(0,.013,-.096); lid.rotation.x = -.19; laptop.add(lid);
+  i0(.34,.211,.014,steel,0,.106,0,lid,false);
+  const screen = new Mesh(new PlaneGeometry(.317,.180),recorderScreen());
+  screen.position.set(0,.109,.008); lid.add(screen);
+  const lamp = studioLamp(); lamp.scale.setScalar(.77); lamp.position.set(.99,1.257,-1.05); group.add(lamp);
+  const base = new Mesh(new CylinderGeometry(.086,.095,.02,24),trim);
+  base.position.set(.99,.945,-1.05); group.add(base);
+
+  // A phone clamped into the ring faces the host, above the laptop screen.
+  const ringRig = new Group(); ringRig.position.set(.197,1.47,-1.23);
+  ringRig.rotation.y = -.17; group.add(ringRig);
+  const ringRadius = .124;
+  const housing = new Mesh(new qi.TorusGeometry(ringRadius,.010,8,48),steel);
+  ringRig.add(housing);
+  const diffuser = new Mesh(new qi.TorusGeometry(ringRadius,.0068,8,48),
+    Ri(0xffead4,.75,{emissive:0xffdec1,emissiveIntensity:.40}));
+  diffuser.position.z = .007; ringRig.add(diffuser);
+  i0(.012,.43,.014,steel,0,-.32,0,ringRig,false);
+  i0(.012,.12,.011,steel,0,-.063,.010,ringRig,false);
+  const phone = new Mesh(new qi.ExtrudeGeometry(xT(.13,.068,.009),{depth:.006,bevelEnabled:false}),steel);
+  const glass = new Mesh(new qi.ShapeGeometry(xT(.120,.058,.007)),Ri(0x363841,.32,{metalness:.18}));
+  glass.position.z=.0075; phone.add(glass);
+  const lens = new Mesh(new CylinderGeometry(.0035,.0035,.003,12),Ri(0x171b24,.25));
+  lens.rotation.x=Math.PI/2; lens.position.set(-.052,.013,.009); phone.add(lens);
+  phone.position.z=.014; ringRig.add(phone);
+  i0(.03,.008,.02,steel,0,-.036,.014,ringRig,false);
+  const lightBase = new Mesh(new CylinderGeometry(.063,.073,.016,20),steel);
+  lightBase.position.set(.197,.941,-1.23); group.add(lightBase);
+
+  // Keep the capsule just outside the customer's silhouette, on its own boom and cable.
+  const mic = studioMic(); mic.position.set(-.169,1.34,-.32); mic.rotation.z = -.28; group.add(mic);
+  const standEnd = mic.localToWorld(new Vector3(0,-.40,0));
+  const elbow = new Vector3(-.55,1.16,-.41), foot = new Vector3(-.86,.78,-.78);
+  function rod(from, to, radius, material) {
+    const direction = to.clone().sub(from);
+    const part = new Mesh(new CylinderGeometry(radius,radius,direction.length(),10),material);
+    part.position.copy(from).lerp(to,.5);
+    part.quaternion.setFromUnitVectors(new Vector3(0,1,0),direction.normalize());
+    group.add(part);
   }
-  let b = new MeshBasicMaterial({
-      color: 16776436,
-    }),
-    E = new Mesh(new PlaneGeometry(r, ROOM.h), Ri(16183270, 0.9));
-  (E.position.set(0, ROOM.h / 2, ROOM.z1), t.add(E));
-  let M = new Mesh(new PlaneGeometry(1.2, 2.2), b);
-  (M.position.set(0, 1.1, ROOM.z1 + 0.01), t.add(M));
-  let S = new Mesh(new PlaneGeometry(1.3, 2.2), b);
-  return (
-    (S.rotation.y = Math.PI / 2),
-    S.position.set(ROOM.x0 + 0.005, 1.1, -0.1),
-    t.add(S),
-    {
-      group: t,
-      floor: a,
-    }
-  );
+  rod(standEnd,elbow,.012,steel); rod(elbow,foot,.015,steel);
+  rod(foot,new Vector3(foot.x,.10,foot.z),.017,steel);
+  for(const [x,z] of [[-.16,.10],[.15,.08],[0,-.16]]) rod(new Vector3(foot.x,.15,foot.z),new Vector3(foot.x+x,.014,foot.z+z),.011,steel);
+  const cable = new qi.CatmullRomCurve3([standEnd,elbow.clone().add(new Vector3(.02,-.085,.015)),foot,
+    new Vector3(-.82,.07,-.78),new Vector3(-.70,.014,-1.15),new Vector3(.64,.014,-1.30)]);
+  group.add(new Mesh(new qi.TubeGeometry(cable,32,.005,5,false),steel));
+  return {group,floor};
 }
-function WE(i) {
-  return i <= 0 ? 0 : -0.5 - i * 0.62;
-}
+
 function makeLights(i) {
-  let t = new HemisphereLight(16775922, 13614246, 0.42);
+  let t = new HemisphereLight(0xffecda, 0xa78987, 0.94);
   i.add(t);
-  let e = new DirectionalLight(16773340, 3.6);
+  let e = new DirectionalLight(0xffe2c9, 2.85);
   (e.position.set(-1.8, 3.4, 2.6),
     e.target.position.set(0, 1.2, -0.3),
     (e.castShadow = !0),
@@ -4837,9 +4849,9 @@ function makeLights(i) {
     (e.shadow.radius = 4),
     i.add(e),
     i.add(e.target));
-  let n = new DirectionalLight(14871551, 0.5);
+  let n = new DirectionalLight(0xe9e4f0, 0.66);
   (n.position.set(2.2, 1.6, 2.4), i.add(n));
-  let s = new DirectionalLight(16774370, 1.3);
+  let s = new DirectionalLight(0xffc59a, 1.50);
   return (
     s.position.set(0.4, 2.6, -4),
     s.target.position.set(0, 1.3, 0),
@@ -11504,7 +11516,7 @@ renderer.localClippingEnabled = !0;
 document.body.prepend(renderer.domElement);
 var canvas = renderer.domElement,
   scene = new Scene();
-scene.background = new Color(16051426);
+scene.background = new Color(0x6e594e);
 let environmentTarget;
 function buildEnv() {
   const pmrem = new PMREMGenerator(renderer);
@@ -15523,30 +15535,12 @@ function makeStudio() {
     light.position.set(x,y,z); light.target.position.set(0,1.4,0);
     studio.add(light,light.target);
   }
-  const curtain = new PlaneGeometry(7,3.6,150,2), pos = curtain.attributes.position;
-  for (let i=0; i<pos.count; i++) pos.setZ(i, Math.cos(pos.getX(i)*22)*0.048 + Math.sin(pos.getX(i)*11)*0.017);
-  curtain.computeVertexNormals();
-  const drape = new Mesh(curtain, te(0x745d53,0.98));
-  drape.position.set(0,1.4,-1.6); studio.add(drape);
-  const lamp = new Group();
-  const brass = te(0x866c46,0.42,0.45);
-  const stem = new Mesh(new CylinderGeometry(0.012,0.014,0.85,16),brass);
-  const shade = new Mesh(new CylinderGeometry(0.12,0.22,0.23,36),new MeshStandardMaterial({color:0xffda90,emissive:0xffb45e,emissiveIntensity:0.58,side:DoubleSide}));
-  shade.position.y=0.42; lamp.add(stem,shade); lamp.position.set(0.42,1.18,-0.7);studio.add(lamp);
-  const mic = new Group(), graphite=te(0x29292d,0.62,0.16);
-  const grille = new Mesh(new CapsuleGeometry(0.038,0.067,8,24),te(0x2d2c30,0.94));
-  const noiseMap = Ci("mic-foam",128,128,(ctx,w,h)=>{
-    const im=ctx.createImageData(w,h), rng=new Rng(998);
-    for(let p=0;p<im.data.length;p+=4){ const v=rng.int(95,235); im.data[p]=im.data[p+1]=im.data[p+2]=v;im.data[p+3]=255; }
-    ctx.putImageData(im,0,0);
-  });
-  grille.material.map=noiseMap; grille.material.bumpMap=noiseMap; grille.material.bumpScale=0.001;
-  const barrel=new Mesh(new CylinderGeometry(0.035,0.032,0.107,24),graphite);
-  barrel.position.y=-0.1;
-  const band=new Mesh(new CylinderGeometry(0.037,0.037,0.009,24),te(0x686369,0.36,0.48)); band.position.y=-0.056;
-  const stand=new Mesh(new CylinderGeometry(0.009,0.011,0.28,16),graphite);stand.position.y=-0.27;
-  mic.add(grille,barrel,band,stand);mic.rotation.z=-0.12;
-  studio.add(mic);
+  const drape = studioCurtain(7,3.6);
+  drape.position.set(0,1.4,-1.6);
+  const lamp = studioLamp();
+  lamp.position.set(0.42,1.18,-0.7);
+  const mic = studioMic();
+  studio.add(drape,lamp,mic);
   return {studio,mic};
 }
 function dressStudioCreator(host) {
@@ -16189,6 +16183,7 @@ canvas.addEventListener("webglcontextrestored", () => {
     ui.reload.classList.remove("show"),
     (canvas.style.visibility = ""),
     buildEnv(),
+    operatorShot && (operatorShot.studio.environment = scene.environment),
     refreshTextures(),
     resizeDrawingBuffer(),
     resetFrameClock(),
