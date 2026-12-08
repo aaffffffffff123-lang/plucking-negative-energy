@@ -4750,7 +4750,6 @@ function makeRoom(scene) {
   scene.add(group);
   const box = (w,h,d,mat,x,y,z) => i0(w,h,d,mat,x,y,z,group,false);
   const wall = Ri(0xae9588, .96), trim = Ri(0x765b4d,.84);
-  const wood = Ri(0x98735b,.77), steel = Ri(0x3e3b3a,.59);
   const floor = new Mesh(new PlaneGeometry(8.8,12),Ri(0xffffff,.88,{map:studioTimber()}));
   floor.rotation.x = -Math.PI/2; floor.position.z = -2; floor.receiveShadow = true; group.add(floor);
   const farDrape = studioCurtain(4.2,2.75);
@@ -4775,57 +4774,6 @@ function makeRoom(scene) {
   const sideDrape = studioCurtain(1.38,2.51);
   sideDrape.rotation.y = -.55; sideDrape.position.set(1.27,1.35,-2.3); group.add(sideDrape);
 
-  // The side desk holds an open laptop and a small warm lamp.
-  box(1.06,.05,.52,wood,.68,.91,-1.03);
-  for(const x of [.21,1.15]) for(const z of [-.83,-1.22]) box(.042,.89,.042,steel,x,.445,z);
-  const laptop = new Group(); laptop.position.set(.435,.941,-1.02); laptop.rotation.y = -.20; group.add(laptop);
-  i0(.34,.012,.21,steel,0,.006,0,laptop,false);
-  const lid = new Group(); lid.position.set(0,.013,-.096); lid.rotation.x = -.19; laptop.add(lid);
-  i0(.34,.211,.014,steel,0,.106,0,lid,false);
-  const screen = new Mesh(new PlaneGeometry(.317,.180),recorderScreen());
-  screen.position.set(0,.109,.008); lid.add(screen);
-  const lamp = studioLamp(); lamp.scale.setScalar(.77); lamp.position.set(.99,1.257,-1.05); group.add(lamp);
-  const base = new Mesh(new CylinderGeometry(.086,.095,.02,24),trim);
-  base.position.set(.99,.945,-1.05); group.add(base);
-
-  // A phone clamped into the ring faces the host, above the laptop screen.
-  const ringRig = new Group(); ringRig.position.set(.197,1.47,-1.23);
-  ringRig.rotation.y = -.17; group.add(ringRig);
-  const ringRadius = .124;
-  const housing = new Mesh(new qi.TorusGeometry(ringRadius,.010,8,48),steel);
-  ringRig.add(housing);
-  const diffuser = new Mesh(new qi.TorusGeometry(ringRadius,.0068,8,48),
-    Ri(0xffead4,.75,{emissive:0xffdec1,emissiveIntensity:.40}));
-  diffuser.position.z = .007; ringRig.add(diffuser);
-  i0(.012,.43,.014,steel,0,-.32,0,ringRig,false);
-  i0(.012,.12,.011,steel,0,-.063,.010,ringRig,false);
-  const phone = new Mesh(new qi.ExtrudeGeometry(xT(.13,.068,.009),{depth:.006,bevelEnabled:false}),steel);
-  const glass = new Mesh(new qi.ShapeGeometry(xT(.120,.058,.007)),Ri(0x363841,.32,{metalness:.18}));
-  glass.position.z=.0075; phone.add(glass);
-  const lens = new Mesh(new CylinderGeometry(.0035,.0035,.003,12),Ri(0x171b24,.25));
-  lens.rotation.x=Math.PI/2; lens.position.set(-.052,.013,.009); phone.add(lens);
-  phone.position.z=.014; ringRig.add(phone);
-  i0(.03,.008,.02,steel,0,-.036,.014,ringRig,false);
-  const lightBase = new Mesh(new CylinderGeometry(.063,.073,.016,20),steel);
-  lightBase.position.set(.197,.941,-1.23); group.add(lightBase);
-
-  // Keep the capsule just outside the customer's silhouette, on its own boom and cable.
-  const mic = studioMic(); mic.position.set(-.169,1.34,-.32); mic.rotation.z = -.28; group.add(mic);
-  const standEnd = mic.localToWorld(new Vector3(0,-.40,0));
-  const elbow = new Vector3(-.55,1.16,-.41), foot = new Vector3(-.86,.78,-.78);
-  function rod(from, to, radius, material) {
-    const direction = to.clone().sub(from);
-    const part = new Mesh(new CylinderGeometry(radius,radius,direction.length(),10),material);
-    part.position.copy(from).lerp(to,.5);
-    part.quaternion.setFromUnitVectors(new Vector3(0,1,0),direction.normalize());
-    group.add(part);
-  }
-  rod(standEnd,elbow,.012,steel); rod(elbow,foot,.015,steel);
-  rod(foot,new Vector3(foot.x,.10,foot.z),.017,steel);
-  for(const [x,z] of [[-.16,.10],[.15,.08],[0,-.16]]) rod(new Vector3(foot.x,.15,foot.z),new Vector3(foot.x+x,.014,foot.z+z),.011,steel);
-  const cable = new qi.CatmullRomCurve3([standEnd,elbow.clone().add(new Vector3(.02,-.085,.015)),foot,
-    new Vector3(-.82,.07,-.78),new Vector3(-.70,.014,-1.15),new Vector3(.64,.014,-1.30)]);
-  group.add(new Mesh(new qi.TubeGeometry(cable,32,.005,5,false),steel));
   return {group,floor};
 }
 
@@ -15523,8 +15471,75 @@ function makeMouthful() {
   pieces.forEach(g => g.dispose());
   return { mesh: new Mesh(geom, te(0x2d211b, 0.39)), perStrand };
 }
+function makeRecordingGear() {
+  const gear = new Group();
+  const wood = Ri(0x98735b,.77), steel = Ri(0x3e3b3a,.59);
+  const desk = (w,h,d,x,y,z,mat=steel) => i0(w,h,d,mat,x,y,z,gear,false);
+  desk(.9,.04,.98,.82,.76,-.14,wood);
+  for (const x of [.40,1.24]) for (const z of [-.59,.31]) desk(.04,.74,.04,x,.37,z);
+
+  const laptop = new Group();
+  laptop.position.set(.79,.78,-.13); laptop.rotation.y = -1.30; gear.add(laptop);
+  i0(.34,.012,.21,steel,0,.006,0,laptop,false);
+  const lid = new Group(); lid.position.set(0,.013,-.096); lid.rotation.x = -.19; laptop.add(lid);
+  i0(.34,.211,.014,steel,0,.106,0,lid,false);
+  const screen = new Mesh(new PlaneGeometry(.317,.180),recorderScreen());
+  screen.position.set(0,.109,.008); lid.add(screen);
+  const lamp = studioLamp();
+  lamp.position.set(.52,1.215,-.46); gear.add(lamp);
+  const base = new Mesh(new CylinderGeometry(.086,.095,.02,24),wood);
+  base.position.set(.52,.79,-.46); gear.add(base);
+
+  function support(from,to,radius) {
+    const direction = to.clone().sub(from);
+    const part = new Mesh(new CylinderGeometry(radius,radius,direction.length(),10),steel);
+    part.position.copy(from).lerp(to,.5);
+    part.quaternion.setFromUnitVectors(new Vector3(0,1,0),direction.normalize());
+    gear.add(part);
+  }
+
+  // The mic is clamped to the host's desk, just below the mouth.
+  const mic = studioMic(); mic.position.set(.16,1.33,.29); gear.add(mic);
+  mic.updateMatrix();
+  const jack = new Vector3(0,-.405,0).applyMatrix4(mic.matrix);
+  const elbow = new Vector3(.42,1.06,.31), clamp = new Vector3(.47,.79,.33);
+  support(jack,elbow,.011); support(elbow,clamp,.013);
+  desk(.048,.075,.055,clamp.x,.756,clamp.z);
+  const cable = new qi.CatmullRomCurve3([jack,elbow.clone().add(new Vector3(-.008,-.035,-.02)),
+    clamp,new Vector3(.50,.73,.365),new Vector3(.60,.63,.30),new Vector3(.78,.75,-.05)]);
+  gear.add(new Mesh(new qi.TubeGeometry(cable,24,.004,5,false),steel));
+
+  // On the host's other side, the phone lens and diffuser point back toward the host.
+  const ringRig = new Group(); ringRig.position.set(-.36,1.67,.33);
+  ringRig.rotation.y = Math.atan2(-ringRig.position.x,-ringRig.position.z); gear.add(ringRig);
+  const ringRadius = .124;
+  const housing = new Mesh(new qi.TorusGeometry(ringRadius,.010,8,48),steel);
+  ringRig.add(housing);
+  const diffuser = new Mesh(new qi.TorusGeometry(ringRadius,.0068,8,48),
+    Ri(0xffead4,.75,{emissive:0xffdec1,emissiveIntensity:.40}));
+  diffuser.position.z = .007; ringRig.add(diffuser);
+  i0(.012,.12,.011,steel,0,-.063,.010,ringRig,false);
+  const phone = new Mesh(new qi.ExtrudeGeometry(xT(.13,.068,.009),{depth:.006,bevelEnabled:false}),steel);
+  const glass = new Mesh(new qi.ShapeGeometry(xT(.120,.058,.007)),Ri(0x363841,.32,{metalness:.18}));
+  glass.position.z=.0075; phone.add(glass);
+  const lens = new Mesh(new CylinderGeometry(.0035,.0035,.003,12),Ri(0x171b24,.25));
+  lens.rotation.x=Math.PI/2; lens.position.set(-.052,.013,.009); phone.add(lens);
+  phone.position.z=.014; ringRig.add(phone);
+  i0(.03,.008,.02,steel,0,-.036,.014,ringRig,false);
+  const hub = new Vector3(ringRig.position.x,.18,ringRig.position.z);
+  support(hub,new Vector3(hub.x,ringRig.position.y-ringRadius,hub.z),.013);
+  for (const [x,z] of [[-.16,.10],[.16,.10],[0,-.19]]) {
+    support(hub,new Vector3(hub.x+x,.012,hub.z+z),.011);
+  }
+  return gear;
+}
 function makeStudio() {
   const studio = new Scene();
+  // The guest stands at z=0, approaches from negative z, and exits left.
+  // The host and the entire recording rig face the guest from the opposite side.
+  studio.position.z = 1.55;
+  studio.rotation.y = Math.PI;
+  studio.updateMatrixWorld(true);
   studio.background = new Color(0x594639);
   studio.environment = scene.environment;
   studio.environmentIntensity = 0.46;
@@ -15536,11 +15551,8 @@ function makeStudio() {
   }
   const drape = studioCurtain(7,3.6);
   drape.position.set(0,1.4,-1.6);
-  const lamp = studioLamp();
-  lamp.position.set(0.42,1.18,-0.7);
-  const mic = studioMic();
-  studio.add(drape,lamp,mic);
-  return {studio,mic};
+  studio.add(drape,makeRecordingGear());
+  return studio;
 }
 function dressStudioCreator(host) {
   const scalp=gridGeo(100,32,(u,v)=>{
@@ -15580,7 +15592,7 @@ function* buildOperator() {
   const host = new Person(7283,{style:"long"});
   host.look.hairColor="dark";host.look.top=[0.027,0.025,0.032];host.look.topKind="hoodie";
   yield* host.buildGen(false);
-  const {studio,mic}=makeStudio();
+  const studio=makeStudio();
   studio.add(host.root);
   const mouth=makeMouthful();
   host.head.root.add(mouth.mesh);
@@ -15606,7 +15618,8 @@ function* buildOperator() {
   e.browIn = [0.10,0.08];
   e.flush = 0.10;
   const cam=new PerspectiveCamera(31,1,0.03,12);
-  return {host,studio,mic,mouth,skin,e,cam,props:{},beat:-1};
+  studio.add(cam);
+  return {host,studio,mouth,skin,e,cam,props:{},beat:-1};
 }
 function operatorProp(shot,key) {
   // Keep the silhouettes and hinged parts of the tools used in first person.
@@ -15673,9 +15686,9 @@ function poseStudioHand(hand, tool) {
   t2g.quaternion.setFromUnitVectors(down,last);
   return wrap ? new Vector3(0.026,-0.075,0.001) : pad.add(new Vector3(-0.005,0.002,0.001));
 }
-const shotHead = new Vector3();
+const shotHead = new Vector3(), shotTarget = new Vector3();
 function drawOperator(shot, person, t) {
-  const {host,cam,mic,e,skin,mouth}=shot;
+  const {host,cam,e,skin,mouth}=shot;
   const key=person.lastUsed || "tweezers", count=person.eaten || 0;
   const bulk=count?Math.min(1,0.055+Math.sqrt(Math.max(0,(person.biggestBite||1)-1))/8+Math.min(count,12)*0.007):0;
   const cycle=t*(2.22-bulk*0.39)+0.19, beat=Math.floor(cycle), bite=(1-Math.cos(2*Math.PI*cycle))/2;
@@ -15697,7 +15710,6 @@ function drawOperator(shot, person, t) {
   host.body.applyPose(pose);
   host.root.updateMatrixWorld(true);
   host.head.root.getWorldPosition(shotHead);
-  mic.position.set(0.14,shotHead.y-0.205,0.29);
   e.jaw=count?0.12+(0.24+bulk*0.52)*bite:0.37*(1-smoothstep(0.72,1.26,t));
   const blink = Math.sin(Math.PI * clamp((t-0.53)/0.16));
   e.lidUp.fill((0.86-0.045*listening)*(1-0.94*blink));
@@ -15726,9 +15738,10 @@ function drawOperator(shot, person, t) {
     shot.handTool = key;
   }
   shot.cam.aspect=innerWidth/innerHeight;
-  const dist=Math.max(1.12,0.82/cam.aspect+0.24);
+  const dist=Math.max(1.26,0.82/cam.aspect+0.24);
   cam.position.set(-0.012,shotHead.y+0.007,dist);
-  cam.lookAt(-0.04,shotHead.y-0.075,0);cam.updateProjectionMatrix();
+  cam.lookAt(shot.studio.localToWorld(shotTarget.set(-0.04,shotHead.y-0.075,0)));
+  cam.updateProjectionMatrix();
   if(count && shot.beat!==beat && (beat>0 || !game.flags.chewHeard))sound.play("chew",0.07,0.70+bulk*0.40);
   shot.beat=beat;
   renderer.render(shot.studio,cam);
