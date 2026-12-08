@@ -10724,6 +10724,7 @@ var Sound = class {
     let t = window.AudioContext || window.webkitAudioContext;
     if (!t) return;
     this.ctx = new t();
+    this.loadMouthSounds();
     let e = this.ctx;
     ((this.master = e.createGain()), (this.master.gain.value = this.muted ? 0 : 3));
     let n = e.createDynamicsCompressor();
@@ -10796,6 +10797,38 @@ var Sound = class {
       h.start(e),
       h.stop(e + n + 0.02));
   }
+  async loadMouthSounds() {
+    try {
+      const response = await fetch("audio/mouth-asmr-v1.wav");
+      if (response.ok) this.mouthBuffer = await this.ctx.decodeAudioData(await response.arrayBuffer());
+    } catch {
+      // playMouth still supplies a local sound if loading or decoding is interrupted.
+    }
+  }
+  playMouth(out, when, full) {
+    const ctx = this.ctx;
+    if (this.mouthBuffer) {
+      // Four light bites followed by four fuller ones, each in its own equal-length slot.
+      const bank = full ? 4 : 0;
+      let take = bank + Math.floor(Math.random() * 4);
+      if (take === this.lastMouthTake) take = bank + (take - bank + 1 + Math.floor(Math.random() * 3)) % 4;
+      this.lastMouthTake = take;
+      const source = ctx.createBufferSource();
+      source.buffer = this.mouthBuffer;
+      source.playbackRate.value = .94 + Math.random() * .12;
+      source.connect(out);
+      const slot = source.buffer.duration / 8;
+      source.start(when, take * slot, slot);
+      return;
+    }
+    const spacing = .077 + Math.random() * .025;
+    this._noise(out,when,.10,"lowpass",1050,.8,.11,.022,410);
+    for (let i = 0; i < (full ? 3 : 2); i++) {
+      const time = when + .022 + i * spacing;
+      this._tone(out,time,.031,"sine",710 + Math.random()*280,240,i===1 ? .09 : .055,.003);
+      this._noise(out,time+.004,.035,"bandpass",1740,1.7,.09,.004,820);
+    }
+  }
   _pluckString(t, e, n, s) {
     let r = this.ctx,
       o = Math.round(r.sampleRate / n),
@@ -10850,13 +10883,11 @@ var Sound = class {
           this._tone(o, r, 0.16, "sine", 115 * a(), 48, 0.07),
           this._noise(o, r + 0.03, 0.16, "lowpass", 900, 0.7, 0.035));
         break;
-      // 너무 세게 당겨 중간에 끊겼을 때: 마른 '틱'
       case "chew":
-        this._noise(o, r, 0.105, "bandpass", 1250 * a(), 1.25, 0.115, 0.019, 370);
-        this._tone(o, r + 0.035, 0.076, "sine", 235 * a(), 94, 0.045, 0.01);
-        this._noise(o, r + 0.09, 0.055, "bandpass", 2050 * a(), 1.4, 0.072, 0.009, 820);
-        this._tone(o, r + 0.12, 0.029, "triangle", 530 * a(), 235, 0.02);
+      case "chewFull":
+        this.playMouth(o, r, t === "chewFull");
         break;
+      // 너무 세게 당겨 중간에 끊겼을 때: 마른 '틱'
       case "snapDry":
         (this._noise(o, r, 0.009, "highpass", 5200, 1, 0.07),
           this._tone(o, r, 0.012, "triangle", 2600 * a(), 2200, 0.006));
@@ -15444,7 +15475,7 @@ function updateMouthFlights(dt) {
     to.y += 0.034 * Math.sin(Math.PI * k);
     camera.localToWorld(to);
     if (k === 1) {
-      sound.play("chew", 0.09, f.count > 3 ? 0.94 : 0.62);
+      sound.play(f.count > 3 ? "chewFull" : "chew", 0.09, f.count > 3 ? .94 : .75);
       disposeObj(f.obj);
       mouthFlights.splice(i, 1);
     }
@@ -15743,7 +15774,9 @@ function drawOperator(shot, person, t) {
   cam.position.set(-0.012,shotHead.y+0.007,dist);
   cam.lookAt(shot.studio.localToWorld(shotTarget.set(-0.04,shotHead.y-0.075,0)));
   cam.updateProjectionMatrix();
-  if(count && shot.beat!==beat && (beat>0 || !game.flags.chewHeard))sound.play("chew",0.07,0.70+bulk*0.40);
+  if (count && shot.beat !== beat && (beat > 0 || !game.flags.chewHeard)) {
+    sound.play(bulk > .35 ? "chewFull" : "chew", .07, .83 + bulk * .25);
+  }
   shot.beat=beat;
   renderer.render(shot.studio,cam);
 }
@@ -15866,7 +15899,7 @@ function updateState(i) {
     case "stare": {
       if (t.eaten && game.t >= SHOT_START - 0.22 && !game.flags.chewHeard) {
         game.flags.chewHeard = true;
-        sound.play("chew", 0.08, 0.63);
+        sound.play(t.biggestBite > 3 ? "chewFull" : "chew", .08, .72);
       }
       // 인사 없이: 텅 빈 눈으로 잠깐 정면을 본 뒤 그냥 돌아서 나간다
       (game.flags.reveal || ((game.flags.reveal = !0), revealNext()), game.t > 3.2 && startLeave(t));

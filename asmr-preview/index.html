@@ -26,8 +26,8 @@ footer{margin-top:.45rem}
 </head>
 <body>
 <main>
-<header><h1>부정적인 생각 뽑기 · 손님 시점</h1><a href="play.html?v=host-gear">직접 플레이</a></header>
-<div class="stage"><video id="shot" src="rake.mp4?v=host-gear" poster="rake.jpg?v=host-gear" muted autoplay loop playsinline controls aria-label="손님 눈에 보이는 ASMR 진행자"></video></div>
+<header><h1>부정적인 생각 뽑기 · 손님 시점</h1><a href="play.html?v=mouth2">직접 플레이</a></header>
+<div class="stage"><video id="shot" src="rake.mp4?v=mouth2" poster="rake.jpg?v=host-gear" muted autoplay loop playsinline controls aria-label="손님 눈에 보이는 ASMR 진행자"></video></div>
 <nav aria-label="장면 고르기">
 <button type="button" data-shot="tweezers" aria-pressed="false">핀셋으로 한 올씩</button>
 <button type="button" data-shot="rake" aria-pressed="true">갈퀴로 한 움큼</button>
@@ -54,9 +54,9 @@ document.querySelector('nav').addEventListener('click', event => {
   for (const option of document.querySelectorAll('[data-shot]')) {
     option.setAttribute('aria-pressed',String(option === button));
   }
-  if (video.getAttribute('src') !== button.dataset.shot + '.mp4?v=host-gear') {
+  if (video.getAttribute('src') !== button.dataset.shot + '.mp4?v=mouth2') {
     video.removeAttribute('poster');
-    video.src = button.dataset.shot + '.mp4?v=host-gear';
+    video.src = button.dataset.shot + '.mp4?v=mouth2';
   }
   video.currentTime = 0;
   video.play().catch(() => {});
