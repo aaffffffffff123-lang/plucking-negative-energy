@@ -15531,7 +15531,7 @@ function makeStudio() {
   const brass = te(0x866c46,0.42,0.45);
   const stem = new Mesh(new CylinderGeometry(0.012,0.014,0.85,16),brass);
   const shade = new Mesh(new CylinderGeometry(0.12,0.22,0.23,36),new MeshStandardMaterial({color:0xffda90,emissive:0xffb45e,emissiveIntensity:0.58,side:DoubleSide}));
-  shade.position.y=0.42; lamp.add(stem,shade); lamp.position.set(0.53,1.18,-0.7);studio.add(lamp);
+  shade.position.y=0.42; lamp.add(stem,shade); lamp.position.set(0.42,1.18,-0.7);studio.add(lamp);
   const mic = new Group(), graphite=te(0x29292d,0.62,0.16);
   const grille = new Mesh(new CapsuleGeometry(0.038,0.067,8,24),te(0x2d2c30,0.94));
   const noiseMap = Ci("mic-foam",128,128,(ctx,w,h)=>{
@@ -15548,23 +15548,7 @@ function makeStudio() {
   studio.add(mic);
   return {studio,mic};
 }
-function* buildOperator() {
-  const host = new Person(7283,{style:"long"});
-  host.look.hairColor="dark";host.look.top=[0.024,0.019,0.026];host.look.topKind="tee";
-  yield* host.buildGen(false);
-  const {studio,mic}=makeStudio();
-  studio.add(host.root);
-  const mouth=makeMouthful();
-  host.head.root.add(mouth.mesh);
-  const skinMat=host.head.skinMat, compileSkin=skinMat.onBeforeCompile;
-  skinMat.onBeforeCompile=function(shader,renderer) {
-    compileSkin.call(this,shader,renderer);
-    shader.vertexShader=shader.vertexShader.replace("vBump = clamp(bAmt / 0.04, 0.0, 1.0);","vBump = 0.0;");
-  };
-  skinMat.customProgramCacheKey=()=>"studio-cheeks";
-  const skin=skinMat.userData.u;
-  for(const tear of host.head.tears){tear.len=0;tear.wet=0;tear.du=-1;}
-  host.head.snotS.len=0;
+function dressStudioCreator(host) {
   const scalp=gridGeo(100,32,(u,v)=>{
     const a=u*Math.PI*2, front=Math.cos(a);
     const edge=1.08+0.44*Math.abs(Math.sin(a))+0.85*Math.max(0,-front)+0.07*Math.cos(3*a+0.36)*Math.max(front,0);
@@ -15584,33 +15568,80 @@ function* buildOperator() {
     }
     host.head.root.add(new Mesh(new qi.TubeGeometry(new qi.CatmullRomCurve3(path),16,0.012-k*0.0025,5),hairMat));
   }
+  // The thin cable follows the ear, then disappears into the hoodie.
+  const wire = te(0x29272b,0.76);
+  for (const side of [-1,1]) {
+    const ear = host.head.surface(side*0.97,0.02,-0.08);
+    const bud = new Mesh(new SphereGeometry(1,12,8),wire);
+    bud.scale.set(0.042,0.045,0.048);
+    bud.position.copy(ear).add(new Vector3(side*0.037,-0.018,0.036));
+    const line = [bud.position.clone(),
+      bud.position.clone().add(new Vector3(side*0.026,-0.16,0.025)),
+      new Vector3(side*0.61,-0.56,0.17), new Vector3(side*0.48,-0.94,0.33),
+      new Vector3(side*0.39,-1.27,0.52), new Vector3(side*0.18,-1.60,0.46)];
+    host.head.root.add(bud,new Mesh(new qi.TubeGeometry(new qi.CatmullRomCurve3(line),18,0.0075,5),wire));
+  }
+}
+function* buildOperator() {
+  const host = new Person(7283,{style:"long"});
+  host.look.hairColor="dark";host.look.top=[0.027,0.025,0.032];host.look.topKind="hoodie";
+  yield* host.buildGen(false);
+  const {studio,mic}=makeStudio();
+  studio.add(host.root);
+  const mouth=makeMouthful();
+  host.head.root.add(mouth.mesh);
+  const skinMat=host.head.skinMat, compileSkin=skinMat.onBeforeCompile;
+  skinMat.onBeforeCompile=function(shader,renderer) {
+    compileSkin.call(this,shader,renderer);
+    shader.vertexShader=shader.vertexShader.replace("vBump = clamp(bAmt / 0.04, 0.0, 1.0);","vBump = 0.0;");
+  };
+  skinMat.customProgramCacheKey=()=>"studio-cheeks";
+  const skin=skinMat.userData.u;
+  for(const tear of host.head.tears){tear.len=0;tear.wet=0;tear.du=-1;}
+  host.head.snotS.len=0;
+  dressStudioCreator(host);
   skin.uBumpOn.value=1; skin.uBumpR.value=0.31;
   for (const [i,side] of [-1,1].entries()) {
     const c=host.head.surface(side*0.58,-0.39,0.715);
     skin.uBumps.value[i].set(c.x,c.y,c.z,0);
   }
-  const e=newExpr();e.lidUp=[0.82,0.82];e.smile=[0.13,0.16];e.flush=0.12;
+  const e = newExpr();
+  e.shine = 0.76;
+  e.pupil = 1;
+  e.lidLow = [0.31,0.32];
+  e.browIn = [0.10,0.08];
+  e.flush = 0.10;
   const cam=new PerspectiveCamera(31,1,0.03,12);
   return {host,studio,mic,mouth,skin,e,cam,props:{},beat:-1};
 }
 function operatorProp(shot,key) {
   // Keep the silhouettes and hinged parts of the tools used in first person.
   const src=key==="tape"?tapeCursor:toolModels[key].g;
+  const glove = key === "glove" ? toolModels.glove : null;
+  const previousCurl = glove?.curl;
+  if (glove) glove.setCurl(0.43);
   const model=src.clone(true);
+  if (glove) glove.setCurl(previousCurl);
   model.position.set(0,0,0);model.rotation.set(0,0,0);model.scale.setScalar(1);
   const holder=new Group();holder.add(model);shot.studio.add(holder);
+  const hand = shot.host.body.hands[1], wrist = shot.host.body.j.handR;
+  wrist.attach(holder);
+  holder.position.copy(poseStudioHand(hand,key));
   if (key==="rake") {
-    model.rotation.set(0.69,0,Math.PI-0.28);model.scale.setScalar(0.67);
+    model.rotation.set(0.69,0,Math.PI+0.13);model.scale.setScalar(0.67);
     const grip=new Vector3(0,0.2,0.035).addScaledVector(new Vector3(0,0.62,0.78).normalize(),0.11);
     model.position.copy(grip.multiplyScalar(-0.67).applyQuaternion(model.quaternion));
   } else if(key==="glove") {
-    model.rotation.set(-0.5,0.15,Math.PI-0.18);model.scale.setScalar(1.14);
-    model.position.set(0,0.095,-0.012);
+    holder.position.set(0,0,0);
+    holder.quaternion.identity();
+    model.rotation.y = -Math.PI/2;
+    model.scale.set(-0.78,0.80,0.78);
+    model.position.copy(new Vector3(0,0.17,0.042).multiply(model.scale).applyQuaternion(model.quaternion)).negate();
   } else if(key==="razor") {
-    model.rotation.set(-0.08,Math.PI-0.18,-0.66);model.scale.setScalar(1.25);
-    model.position.copy(new Vector3(-0.14,-0.035,0).multiplyScalar(1.25).applyQuaternion(model.quaternion));
+    model.rotation.set(0.44,-0.12,-1.20);model.scale.setScalar(1.17);
+    model.position.copy(new Vector3(-0.081,-0.021,0).multiplyScalar(1.17).applyQuaternion(model.quaternion));
   } else if(key==="tape") {
-    model.rotation.z=0.48;model.scale.setScalar(1.3);model.position.set(0.009,0.018,0.017);
+    model.rotation.set(-0.18,-0.25,0.48);model.scale.setScalar(1.3);model.position.copy(new Vector3(0.024,-0.007,0).applyQuaternion(model.quaternion));
   } else {
     model.rotation.set(-1.15,0.34,0.08);model.rotateX(Math.PI);
     model.scale.setScalar(1.25);
@@ -15620,6 +15651,34 @@ function operatorProp(shot,key) {
   model.visible=true;shot.props[key]=holder;
   return holder;
 }
+// The tool meets the pads of the fingers for a pinch, and rests across the palm for the rake.
+function poseStudioHand(hand, tool) {
+  const wrap = tool === "rake", wide = tool === "clamp";
+  const curls = wrap ? [1.08,1.15,1.18,1.14] : wide ? [0.39,0.59,0.95,1.04] : [0.52,0.61,0.97,1.12];
+  const fingers = hand.userData.fingers;
+  for (let i=0; i<fingers.length; i++) {
+    const {f,j2} = fingers[i];
+    f.rotation.z = curls[i];
+    j2.rotation.z = wrap ? 1.42 : [0.73,0.84,1.16,1.27][i];
+  }
+  const {th,t2g} = hand.userData.thumb;
+  hand.updateWorldMatrix(true,true);
+  const pad = hand.worldToLocal(fingers[0].j2.localToWorld(new Vector3(0,-0.025,0)));
+  const target = wrap ? new Vector3(0.025,-0.080,0.028) : pad.clone().add(new Vector3(-0.010,0.004,0.003));
+  // Aim both thumb segments at the opposing pad. A bent knuckle stays outside the grip.
+  const delta = target.sub(th.position);
+  const distance = Math.min(0.064,delta.length());
+  const axis = delta.normalize();
+  const outside = new Vector3(0.1,0,1);
+  outside.addScaledVector(axis,-outside.dot(axis)).normalize();
+  const along = (0.04**2 - 0.026**2 + distance**2) / (2*distance);
+  const knuckle = axis.clone().multiplyScalar(along).addScaledVector(outside,Math.sqrt(Math.max(0,0.04**2-along**2)));
+  const down = new Vector3(0,-1,0);
+  th.quaternion.setFromUnitVectors(down,knuckle.clone().normalize());
+  const last = axis.multiplyScalar(distance).sub(knuckle).normalize().applyQuaternion(th.quaternion.clone().invert());
+  t2g.quaternion.setFromUnitVectors(down,last);
+  return wrap ? new Vector3(0.026,-0.075,0.001) : pad.add(new Vector3(-0.005,0.002,0.001));
+}
 const shotHead = new Vector3();
 function drawOperator(shot, person, t) {
   const {host,cam,mic,e,skin,mouth}=shot;
@@ -15627,21 +15686,33 @@ function drawOperator(shot, person, t) {
   const bulk=count?Math.min(1,0.055+Math.sqrt(Math.max(0,(person.biggestBite||1)-1))/8+Math.min(count,12)*0.007):0;
   const cycle=t*(2.22-bulk*0.39)+0.19, beat=Math.floor(cycle), bite=(1-Math.cos(2*Math.PI*cycle))/2;
   const glance=count?0:1-smoothstep(0.28,0.95,t);
-  const nod=count?Math.sin(Math.PI*clamp((t-0.89)/0.58)):0;
+
+  // After swallowing or looking back, the host quietly checks the customer's face.
+  const listening = smoothstep(0.68,1.53,t);
   const pose=host.pose;
   standPose(NORMAL_GAIT,pose);
-  pose.headX=0.018+(count?0.026*bite:0)+0.14*nod;
-  pose.headZ=0.022+(count?0.019*Math.sin(cycle*Math.PI):0);
+  pose.headX=0.014+(count?0.012*bite:0)-0.015*listening;
+  pose.headZ=0.012+0.058*listening;
   pose.headY=glance*(person.cutSide||1)*0.29;
   const arm=pose.arms[1];
-  Object.assign(arm,{x:-0.71,y:key==="rake"?0.16:0.34,z:key==="rake"?0.17:0.07,el:-2.04,hx:0.05,hy:0.45});
-  host.body.applyPose(pose);host.body.grip(0.88);
+  const rake = key === "rake";
+  Object.assign(arm,{
+    x:rake ? -0.52 : -0.78, y:rake ? 0.20 : 0.38, z:rake ? 0.12 : 0.08,
+    el:rake ? -1.84 : -1.97, hx:rake ? 0.06 : -0.11, hy:rake ? 0.35 : 0.58
+  });
+  host.body.applyPose(pose);
   host.root.updateMatrixWorld(true);
   host.head.root.getWorldPosition(shotHead);
   mic.position.set(0.14,shotHead.y-0.205,0.29);
   e.jaw=count?0.12+(0.24+bulk*0.52)*bite:0.37*(1-smoothstep(0.72,1.26,t));
-  e.lidUp.fill(0.77-0.67*Math.sin(Math.PI*clamp((t-1.13)/0.15)));
-  for(const gaze of e.gaze) gaze.yaw=glance*(person.cutSide||1)*0.49;
+  const blink = Math.sin(Math.PI * clamp((t-0.53)/0.16));
+  e.lidUp.fill((0.86-0.045*listening)*(1-0.94*blink));
+  e.smile[0] = 0.10+0.18*listening;
+  e.smile[1] = 0.13+0.17*listening;
+  for (const [k,gaze] of e.gaze.entries()) {
+    gaze.yaw = glance*(person.cutSide||1)*0.49 + (k===0 ? -0.018 : 0.018);
+    gaze.pitch = -0.045*(1-listening);
+  }
   host.head.apply(e,t,1/45);
   for(let i=0;i<2;i++)skin.uBumps.value[i].w=count?(0.085+0.28*bulk)*(0.76+0.24*Math.sin(Math.PI*cycle+i*Math.PI)):0;
   const strands=count?Math.min(count,Math.max(1,Math.round(1+bulk*bulk*63))):0;
@@ -15653,10 +15724,13 @@ function drawOperator(shot, person, t) {
   mouth.mesh.position.y-=0.013+0.035*e.jaw;
   mouth.mesh.position.z+=0.006;mouth.mesh.rotation.z=0.10*Math.sin(cycle*2*Math.PI);
   mouth.mesh.scale.set(1,(0.86+0.14*bite)*(1-(1-bulk)*0.42*smoothstep(0.25,1.62,t)),1);
-  const tool=shot.props[key]||operatorProp(shot,key);
+  if (!shot.props[key]) operatorProp(shot,key);
   for(const [k,p] of Object.entries(shot.props))p.visible=k===key;
-  host.body.j.handR.localToWorld(tool.position.set(0,-0.054,0.008));
-  host.body.j.handR.visible=key!=="glove";
+  if (shot.handTool !== key) {
+    poseStudioHand(host.body.hands[1],key);
+    host.body.hands[1].visible = key !== "glove";
+    shot.handTool = key;
+  }
   shot.cam.aspect=innerWidth/innerHeight;
   const dist=Math.max(1.12,0.82/cam.aspect+0.24);
   cam.position.set(-0.012,shotHead.y+0.007,dist);
