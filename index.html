@@ -9415,7 +9415,7 @@ var NORMAL_GAIT = {
     build() {
       return runGen(this.buildGen());
     }
-    *buildGen() {
+    *buildGen(withHair = true) {
       let t = yield* genHeadGeo(this.F),
         e = yield* genHeadTex(this.F);
       return (
@@ -9423,8 +9423,7 @@ var NORMAL_GAIT = {
         yield,
         yield* this.head.gen,
         yield,
-        (this.hair = yield* genHair(this.F, this.look.style, this.look.hairColor, this.seed * 7 + 3)),
-        this.head.root.add(this.hair.mesh),
+        withHair && ((this.hair = yield* genHair(this.F, this.look.style, this.look.hairColor, this.seed * 7 + 3)), this.head.root.add(this.hair.mesh)),
         yield,
         (this.body = new Body(this.look, this.F.skin, !0)),
         yield,
@@ -9442,7 +9441,7 @@ var NORMAL_GAIT = {
         (this.pose = newPose()),
         (this.yaw = 0),
         (this.yawT = 0),
-        (this.total = this.hair.strands.length),
+        (this.total = this.hair ? this.hair.strands.length : 0),
         (this.plucked = 0),
         this
       );
@@ -10891,6 +10890,12 @@ var Sound = class {
           this._noise(o, r + 0.03, 0.16, "lowpass", 900, 0.7, 0.035));
         break;
       // 너무 세게 당겨 중간에 끊겼을 때: 마른 '틱'
+      case "chew":
+        this._noise(o, r, 0.105, "bandpass", 1250 * a(), 1.25, 0.115, 0.019, 370);
+        this._tone(o, r + 0.035, 0.076, "sine", 235 * a(), 94, 0.045, 0.01);
+        this._noise(o, r + 0.09, 0.055, "bandpass", 2050 * a(), 1.4, 0.072, 0.009, 820);
+        this._tone(o, r + 0.12, 0.029, "triangle", 530 * a(), 235, 0.02);
+        break;
       case "snapDry":
         (this._noise(o, r, 0.009, "highpass", 5200, 1, 0.07),
           this._tone(o, r, 0.012, "triangle", 2600 * a(), 2200, 0.006));
@@ -13262,6 +13267,8 @@ function lobotomize(P) {
       .addScaledVector(GRAV, -(1.55 + Math.random() * 0.25))
       .addScaledVector(_ca, side * (0.55 + Math.random() * 0.2))
       .addScaledVector(_cb, -0.25);
+  P.lastUsed = "razor";
+  P.cutSide = -side;
   game.lid = {
     g,
     P,
@@ -13439,6 +13446,11 @@ var b0 = new Vector3(),
 function updateToolModel(i) {
   let t = toolTip,
     e = activeTool();
+  const flight=mouthFlights[mouthFlights.length-1];
+  if (flight && !pointer.down && !game.grab && game.tool===flight.tool && game.state==="hair") {
+    t = {tip: flight.obj.position, show:true, open:0};
+    e = flight.tool;
+  }
   for (let s in toolModels) toolModels[s].g.visible = !1;
   if (((tapeCursor.visible = !1), !t.show)) return;
   if (
@@ -15264,7 +15276,7 @@ function releaseGrab() {
     t = game.cur;
   if (i) {
     if (((game.grab = null), sound.stopTension(), t && ((t.ctl.pain = 0), (t.S.brainPull = !1)), i.popped))
-      flingCarry(i.carry, i.items);
+      collectHair(i, t);
     else {
       if (
         ((tentRelease = {
@@ -15432,6 +15444,237 @@ function applyStationPose(i, t, e) {
 }
 var Vd = new Vector3(),
   Dw = new Matrix4();
+// A reverse shot shares the renderer, but only one side of the station is drawn per frame.
+let operatorShot = null;
+const mouthFlights = [];
+function collectHair(grab, person) {
+  person.lastUsed = grab.tool;
+  if (grab.type !== "hair" || grab.broke) {
+    flingCarry(grab.carry, grab.items);
+    return;
+  }
+  const count = grab.parts.length;
+  person.eaten = (person.eaten || 0) + count;
+  person.biggestBite = Math.max(person.biggestBite || 0, count);
+  // Paper, tape and the objects on the roots are released at the hand.
+  const loose = new Group();
+  loose.position.copy(grab.carry.position);
+  scene.add(loose);
+  for (const slip of grab.slips) {
+    loose.attach(slip.mesh);
+    loose.attach(slip.thread);
+  }
+  for (const item of grab.items) loose.attach(item.g);
+  if (grab.tapeObj) loose.attach(grab.tapeObj);
+  if (loose.children.length) flingCarry(loose, grab.items);
+  else loose.removeFromParent();
+  const start = camera.worldToLocal(grab.carry.position.clone());
+  mouthFlights.push({ obj: grab.carry, start, t: 0, count, tool: grab.tool });
+}
+function updateMouthFlights(dt) {
+  for (let i = mouthFlights.length - 1; i >= 0; i--) {
+    const f = mouthFlights[i];
+    f.t += dt;
+    const k = clamp(f.t / 0.32);
+    const depth = 0.24;
+    const halfH = depth * Math.tan(camera.fov * Math.PI / 360);
+    const to = f.obj.position.set(0.12 * halfH * camera.aspect, -halfH * 1.6, -depth);
+    to.lerpVectors(f.start, to, easeInOutQuad(k));
+    to.y += 0.034 * Math.sin(Math.PI * k);
+    camera.localToWorld(to);
+    if (k === 1) {
+      sound.play("chew", 0.09, f.count > 3 ? 0.94 : 0.62);
+      disposeObj(f.obj);
+      mouthFlights.splice(i, 1);
+    }
+  }
+}
+function makeMouthful() {
+  const random = new Rng(40371), pieces = [];
+  // Independent strands share a single draw. Their ends curl back and cross like a folded lock.
+  for (let i = 0; i < 64; i++) {
+    const side = i % 5 === 3 ? -1 : 1;
+    const x = random.range(-0.12, 0.12), length = random.range(0.29, 0.78);
+    const fan = random.range(0.15, 0.41) * side;
+    const phase = random.range(-1, 1), loop = random.range(0.4, 1.45);
+    const points = [];
+    for (let j = 0; j <= 12; j++) {
+      const u = j / 12;
+      points.push(new Vector3(x + fan * u + Math.sin(u * 6 + phase) * 0.09 * u,
+        -length * u + Math.sin(u * 6.3 * loop) * 0.165 * u,
+        0.02 + Math.sin(Math.PI * u) * 0.17 + 0.06 * u + phase * 0.045 * u));
+    }
+    pieces.push(new qi.TubeGeometry(new qi.CatmullRomCurve3(points), 14, random.range(0.004,0.009), 4, false));
+  }
+  const geom = Kx(pieces);
+  const perStrand = pieces[0].index.count;
+  pieces.forEach(g => g.dispose());
+  return { mesh: new Mesh(geom, te(0x2d211b, 0.39)), perStrand };
+}
+function makeStudio() {
+  const studio = new Scene();
+  studio.background = new Color(0x594639);
+  studio.environment = scene.environment;
+  studio.environmentIntensity = 0.46;
+  studio.add(new qi.HemisphereLight(0xfff0d9, 0xad8292, 1.42));
+  for (const [color,power,x,y,z] of [[0xffe1bf,2.8,-1.2,2.6,1.9],[0xffc08a,1.6,1.1,2.2,-0.9]]) {
+    const light = new qi.DirectionalLight(color,power);
+    light.position.set(x,y,z); light.target.position.set(0,1.4,0);
+    studio.add(light,light.target);
+  }
+  const curtain = new PlaneGeometry(7,3.6,150,2), pos = curtain.attributes.position;
+  for (let i=0; i<pos.count; i++) pos.setZ(i, Math.cos(pos.getX(i)*22)*0.048 + Math.sin(pos.getX(i)*11)*0.017);
+  curtain.computeVertexNormals();
+  const drape = new Mesh(curtain, te(0x745d53,0.98));
+  drape.position.set(0,1.4,-1.6); studio.add(drape);
+  const lamp = new Group();
+  const brass = te(0x866c46,0.42,0.45);
+  const stem = new Mesh(new CylinderGeometry(0.012,0.014,0.85,16),brass);
+  const shade = new Mesh(new CylinderGeometry(0.12,0.22,0.23,36),new MeshStandardMaterial({color:0xffda90,emissive:0xffb45e,emissiveIntensity:0.58,side:DoubleSide}));
+  shade.position.y=0.42; lamp.add(stem,shade); lamp.position.set(0.53,1.18,-0.7);studio.add(lamp);
+  const mic = new Group(), graphite=te(0x29292d,0.62,0.16);
+  const grille = new Mesh(new CapsuleGeometry(0.038,0.067,8,24),te(0x2d2c30,0.94));
+  const noiseMap = Ci("mic-foam",128,128,(ctx,w,h)=>{
+    const im=ctx.createImageData(w,h), rng=new Rng(998);
+    for(let p=0;p<im.data.length;p+=4){ const v=rng.int(95,235); im.data[p]=im.data[p+1]=im.data[p+2]=v;im.data[p+3]=255; }
+    ctx.putImageData(im,0,0);
+  });
+  grille.material.map=noiseMap; grille.material.bumpMap=noiseMap; grille.material.bumpScale=0.001;
+  const barrel=new Mesh(new CylinderGeometry(0.035,0.032,0.107,24),graphite);
+  barrel.position.y=-0.1;
+  const band=new Mesh(new CylinderGeometry(0.037,0.037,0.009,24),te(0x686369,0.36,0.48)); band.position.y=-0.056;
+  const stand=new Mesh(new CylinderGeometry(0.009,0.011,0.28,16),graphite);stand.position.y=-0.27;
+  mic.add(grille,barrel,band,stand);mic.rotation.z=-0.12;
+  studio.add(mic);
+  return {studio,mic};
+}
+function* buildOperator() {
+  const host = new Person(7283,{style:"long"});
+  host.look.hairColor="dark";host.look.top=[0.024,0.019,0.026];host.look.topKind="tee";
+  yield* host.buildGen(false);
+  const {studio,mic}=makeStudio();
+  studio.add(host.root);
+  const mouth=makeMouthful();
+  host.head.root.add(mouth.mesh);
+  const skinMat=host.head.skinMat, compileSkin=skinMat.onBeforeCompile;
+  skinMat.onBeforeCompile=function(shader,renderer) {
+    compileSkin.call(this,shader,renderer);
+    shader.vertexShader=shader.vertexShader.replace("vBump = clamp(bAmt / 0.04, 0.0, 1.0);","vBump = 0.0;");
+  };
+  skinMat.customProgramCacheKey=()=>"studio-cheeks";
+  const skin=skinMat.userData.u;
+  for(const tear of host.head.tears){tear.len=0;tear.wet=0;tear.du=-1;}
+  host.head.snotS.len=0;
+  const scalp=gridGeo(100,32,(u,v)=>{
+    const a=u*Math.PI*2, front=Math.cos(a);
+    const edge=1.08+0.44*Math.abs(Math.sin(a))+0.85*Math.max(0,-front)+0.07*Math.cos(3*a+0.36)*Math.max(front,0);
+    const ph=0.004+v*edge, dir=new Vector3(Math.sin(a)*Math.sin(ph),Math.cos(ph),front*Math.sin(ph));
+    const point=host.head.surface(dir.x,dir.y,dir.z).addScaledVector(dir,0.05+0.055*Math.sin(Math.PI*v)+0.011*Math.cos(a*37-v*7)*Math.sin(ph));
+    return point.toArray();
+  });
+  const hairMat=te(0x292022,0.54,0,{side:DoubleSide});
+  host.head.root.add(new Mesh(scalp,hairMat));
+  const bun=new Mesh(new SphereGeometry(1,32,20),hairMat);
+  bun.scale.set(0.43,0.39,0.40);bun.position.set(0.075,0.84,-0.59);host.head.root.add(bun);
+  for(const side of [-1,1]) for(let k=0;k<3;k++){
+    const path=[];
+    for(let j=0;j<=12;j++){
+      const v=j/12,a=side*(0.31+v*0.89+k*0.025),ph=0.89+v*0.94,dir=new Vector3(Math.sin(a)*Math.sin(ph),Math.cos(ph),Math.cos(a)*Math.sin(ph));
+      path.push(host.head.surface(dir.x,dir.y,dir.z).addScaledVector(dir,0.065+0.025*Math.sin(v*Math.PI)));
+    }
+    host.head.root.add(new Mesh(new qi.TubeGeometry(new qi.CatmullRomCurve3(path),16,0.012-k*0.0025,5),hairMat));
+  }
+  skin.uBumpOn.value=1; skin.uBumpR.value=0.31;
+  for (const [i,side] of [-1,1].entries()) {
+    const c=host.head.surface(side*0.58,-0.39,0.715);
+    skin.uBumps.value[i].set(c.x,c.y,c.z,0);
+  }
+  const e=newExpr();e.lidUp=[0.82,0.82];e.smile=[0.13,0.16];e.flush=0.12;
+  const cam=new PerspectiveCamera(31,1,0.03,12);
+  return {host,studio,mic,mouth,skin,e,cam,props:{},beat:-1};
+}
+function operatorProp(shot,key) {
+  // Keep the silhouettes and hinged parts of the tools used in first person.
+  const src=key==="tape"?tapeCursor:toolModels[key].g;
+  const model=src.clone(true);
+  model.position.set(0,0,0);model.rotation.set(0,0,0);model.scale.setScalar(1);
+  const holder=new Group();holder.add(model);shot.studio.add(holder);
+  if (key==="rake") {
+    model.rotation.set(0.69,0,Math.PI-0.28);model.scale.setScalar(0.67);
+    const grip=new Vector3(0,0.2,0.035).addScaledVector(new Vector3(0,0.62,0.78).normalize(),0.11);
+    model.position.copy(grip.multiplyScalar(-0.67).applyQuaternion(model.quaternion));
+  } else if(key==="glove") {
+    model.rotation.set(-0.5,0.15,Math.PI-0.18);model.scale.setScalar(1.14);
+    model.position.set(0,0.095,-0.012);
+  } else if(key==="razor") {
+    model.rotation.set(-0.08,Math.PI-0.18,-0.66);model.scale.setScalar(1.25);
+    model.position.copy(new Vector3(-0.14,-0.035,0).multiplyScalar(1.25).applyQuaternion(model.quaternion));
+  } else if(key==="tape") {
+    model.rotation.z=0.48;model.scale.setScalar(1.3);model.position.set(0.009,0.018,0.017);
+  } else {
+    model.rotation.set(-1.15,0.34,0.08);model.rotateX(Math.PI);
+    model.scale.setScalar(1.25);
+    model.position.copy(new Vector3(0,0,key==="clamp"?-0.049:-0.073).multiplyScalar(1.25).applyQuaternion(model.quaternion));
+    model.children.slice(0,2).forEach((part,i)=>{if(key==="clamp")part.rotation.x=i?-.18:.18;else part.rotation.y=i?.065:-.065;});
+  }
+  model.visible=true;shot.props[key]=holder;
+  return holder;
+}
+const shotHead = new Vector3();
+function drawOperator(shot, person, t) {
+  const {host,cam,mic,e,skin,mouth}=shot;
+  const key=person.lastUsed || "tweezers", count=person.eaten || 0;
+  const bulk=count?Math.min(1,0.055+Math.sqrt(Math.max(0,(person.biggestBite||1)-1))/8+Math.min(count,12)*0.007):0;
+  const cycle=t*(2.22-bulk*0.39)+0.19, beat=Math.floor(cycle), bite=(1-Math.cos(2*Math.PI*cycle))/2;
+  const glance=count?0:1-smoothstep(0.28,0.95,t);
+  const nod=count?Math.sin(Math.PI*clamp((t-0.89)/0.58)):0;
+  const pose=host.pose;
+  standPose(NORMAL_GAIT,pose);
+  pose.headX=0.018+(count?0.026*bite:0)+0.14*nod;
+  pose.headZ=0.022+(count?0.019*Math.sin(cycle*Math.PI):0);
+  pose.headY=glance*(person.cutSide||1)*0.29;
+  const arm=pose.arms[1];
+  Object.assign(arm,{x:-0.71,y:key==="rake"?0.16:0.34,z:key==="rake"?0.17:0.07,el:-2.04,hx:0.05,hy:0.45});
+  host.body.applyPose(pose);host.body.grip(0.88);
+  host.root.updateMatrixWorld(true);
+  host.head.root.getWorldPosition(shotHead);
+  mic.position.set(0.14,shotHead.y-0.205,0.29);
+  e.jaw=count?0.12+(0.24+bulk*0.52)*bite:0.37*(1-smoothstep(0.72,1.26,t));
+  e.lidUp.fill(0.77-0.67*Math.sin(Math.PI*clamp((t-1.13)/0.15)));
+  for(const gaze of e.gaze) gaze.yaw=glance*(person.cutSide||1)*0.49;
+  host.head.apply(e,t,1/45);
+  for(let i=0;i<2;i++)skin.uBumps.value[i].w=count?(0.085+0.28*bulk)*(0.76+0.24*Math.sin(Math.PI*cycle+i*Math.PI)):0;
+  const strands=count?Math.min(count,Math.max(1,Math.round(1+bulk*bulk*63))):0;
+  mouth.mesh.visible=!!count;
+  const hairColor=HAIR_COLORS[person.look.hairColor] || HAIR_COLORS.dark;
+  mouth.mesh.material.color.setRGB(...hairColor).multiplyScalar(0.55);
+  mouth.mesh.geometry.setDrawRange(0,strands*mouth.perStrand);
+  mouth.mesh.position.copy(host.head.mouthPos);
+  mouth.mesh.position.y-=0.013+0.035*e.jaw;
+  mouth.mesh.position.z+=0.006;mouth.mesh.rotation.z=0.10*Math.sin(cycle*2*Math.PI);
+  mouth.mesh.scale.set(1,(0.86+0.14*bite)*(1-(1-bulk)*0.42*smoothstep(0.25,1.62,t)),1);
+  const tool=shot.props[key]||operatorProp(shot,key);
+  for(const [k,p] of Object.entries(shot.props))p.visible=k===key;
+  host.body.j.handR.localToWorld(tool.position.set(0,-0.054,0.008));
+  host.body.j.handR.visible=key!=="glove";
+  shot.cam.aspect=innerWidth/innerHeight;
+  const dist=Math.max(1.12,0.82/cam.aspect+0.24);
+  cam.position.set(-0.012,shotHead.y+0.007,dist);
+  cam.lookAt(-0.04,shotHead.y-0.075,0);cam.updateProjectionMatrix();
+  if(count && shot.beat!==beat && (beat>0 || !game.flags.chewHeard))sound.play("chew",0.07,0.70+bulk*0.40);
+  shot.beat=beat;
+  renderer.render(shot.studio,cam);
+}
+const SHOT_START=1.39;
+function renderStation() {
+  if(operatorShot && game.cur && game.state==="stare" && game.t>=SHOT_START) {
+    drawOperator(operatorShot,game.cur,game.t-SHOT_START);
+  } else {
+    if(operatorShot)operatorShot.beat=-1;
+    renderer.render(scene,camera);
+  }
+}
+
 function pivotAroundHead(i) {
   (i.head.root.getWorldPosition(Vd), Vd.applyMatrix4(Dw.copy(i.root.matrixWorld).invert()));
   let t = Vd.x,
@@ -15539,6 +15782,10 @@ function updateState(i) {
       break;
     }
     case "stare": {
+      if (t.eaten && game.t >= SHOT_START - 0.22 && !game.flags.chewHeard) {
+        game.flags.chewHeard = true;
+        sound.play("chew", 0.08, 0.63);
+      }
       // 인사 없이: 텅 빈 눈으로 잠깐 정면을 본 뒤 그냥 돌아서 나간다
       (game.flags.reveal || ((game.flags.reveal = !0), revealNext()), game.t > 3.2 && startLeave(t));
       break;
@@ -15960,7 +16207,7 @@ function frame(now) {
       renderer.shadowMap.needsUpdate = true;
       nextShadowAt = now + (resting ? 100 : 50);
     }
-    renderer.render(scene, camera);
+    renderStation();
   }
   scheduleFrame();
 }
@@ -15974,6 +16221,7 @@ function step(i) {
     updatePeople(i),
     updateVellus(game.cur),
     updateFlyers(i),
+    updateMouthFlights(i),
     updateGlints(i),
     updateWatch(i),
     updateTwinkles(i),
@@ -16004,6 +16252,7 @@ async function boot() {
   camTarget.x = 0;
   updateCamera(0, true);
   startHair(i);
+  queueJob(buildOperator()).then(shot => { operatorShot = shot; });
   refreshShop();
   game.titleUp ||
     ((ui.title.style.display = "none"), ui.money.classList.add("show"), (ui.face.target = "_blank"));
