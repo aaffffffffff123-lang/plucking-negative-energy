@@ -15,6 +15,7 @@ function section(start, end) {
 
 // Exercise the shipped frame limiter, resize handler, lifecycle handlers and controller together.
 const gameLoop = new vm.Script([
+  section('function renderStation()', 'function pivotAroundHead'),
   section('const resolutionStep', 'renderer.toneMapping ='),
   section('window.addEventListener("resize", () => {\n', 'var pageHidden = document.hidden'),
   section('function pausePage()', 'document.addEventListener("visibilitychange"'),
@@ -35,7 +36,7 @@ function simulate({ touch = true, debug = false, lite = false, width = 400, heig
       },
       render() { renders++; },
     },
-    camera: { updateProjectionMatrix: noop }, scene: {}, updateCamera: noop,
+    camera: { updateProjectionMatrix: noop }, scene: {}, operatorShot: null, updateCamera: noop,
     performance: { now: () => now },
     requestAnimationFrame(handler) { assert.equal(callback, undefined); callback = handler; return 1; },
     cancelAnimationFrame() { callback = undefined; },
