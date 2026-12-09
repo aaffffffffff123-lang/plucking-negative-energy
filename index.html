@@ -6218,6 +6218,29 @@ function stampSphere(i, t, e, n, s, r) {
     }
   }
 }
+// The small pluck mark always uses the same root, UVs and radius for a given guest.
+function* preparePluckMarks(person) {
+  const { W, H, marksImg } = person.head.tex, hair = person.hair;
+  const start = new Uint32Array(hair.strands.length + 1), offsets = [], ink = [];
+  const dir = new Vector3();
+  for (const st of hair.strands) {
+    start[st.i] = offsets.length;
+    stampSphere(marksImg, W, H, dir.copy(st.root).normalize(), 0.0065, (weight, offset) => {
+      offsets.push(offset);
+      ink.push(weight * 0.55 * 255);
+    });
+    if (st.i % 48 === 47) yield;
+  }
+  start[hair.strands.length] = offsets.length;
+  hair.pluckMarks = { start, offsets: Uint32Array.from(offsets), ink: Float32Array.from(ink) };
+}
+function stampPlucked(person, strands) {
+  const { start, offsets, ink } = person.hair.pluckMarks, pixels = person.head.tex.marksImg.data;
+  for (const st of strands) {
+    for (let k = start[st.i]; k < start[st.i + 1]; k++) pixels[offsets[k]] += ink[k];
+  }
+  person.head.uploadMarks();
+}
 function jx(i, t, e, n) {
   let s = i.getAttribute("position"),
     r = new Vector3();
@@ -6641,7 +6664,7 @@ var Head = class {
     setCapColor(t) {
       this.skinMat.userData.u.uCapCol.value.setRGB(t[0], t[1], t[2]).convertSRGBToLinear();
     }
-    markDots(t, e, n, s) {
+    markDots(t, e, n, s, upload = true) {
       let r = this.tex,
         o = r.marksImg.data,
         a = new Vector3();
@@ -6651,7 +6674,12 @@ var Head = class {
             let u = Math.min(255, o[h + e] + c * s * 255);
             o[h + e] = u;
           }));
-      (r.marksCtx.putImageData(r.marksImg, 0, 0), (r.marksT.needsUpdate = !0));
+      if (upload) this.uploadMarks();
+    }
+    uploadMarks() {
+      const r = this.tex;
+      r.marksCtx.putImageData(r.marksImg, 0, 0);
+      r.marksT.needsUpdate = true;
     }
     clearMarks() {
       let t = this.tex,
@@ -7649,18 +7677,17 @@ var HAIR_COLORS = {
       tight: !0,
     },
   };
-function oT(i, t, e = 0.035) {
-  let n = [
-    [0, 0.14, -0.06, 0.82 * t.W + e, 0.9 * t.H + e, 0.9 * t.D + e],
-    [0, -0.42, 0.15, 0.63 * t.jaw + e, 0.6 + e, 0.64 + e],
-  ];
-  for (let [s, r, o, a, l, c] of n) {
-    let h = (i.x - s) / a,
-      u = (i.y - r) / l,
-      d = (i.z - o) / c,
-      f = Math.sqrt(h * h + u * u + d * d);
-    f < 1 && i.set(s + (h / f) * a, r + (u / f) * l, o + (d / f) * c);
+function pushOutsideEllipsoid(p, cy, cz, rx, ry, rz) {
+  const x = p.x / rx, y = (p.y - cy) / ry, z = (p.z - cz) / rz;
+  const r2 = x * x + y * y + z * z;
+  if (r2 > 0 && r2 < 1) {
+    const inv = 1 / Math.sqrt(r2);
+    p.set(p.x * inv, cy + (p.y - cy) * inv, cz + (p.z - cz) * inv);
   }
+}
+function oT(p, face, margin = 0.035) {
+  pushOutsideEllipsoid(p, 0.14, -0.06, 0.82 * face.W + margin, 0.9 * face.H + margin, 0.9 * face.D + margin);
+  pushOutsideEllipsoid(p, -0.42, 0.15, 0.63 * face.jaw + margin, 0.6 + margin, 0.64 + margin);
 }
 var Tc = new Vector3();
 function aT(i, t, e) {
@@ -7736,7 +7763,11 @@ var zn = 3,
   Hs = new Vector3(),
   Ad = new Vector3(),
   l0 = new Vector3();
+const strandCos = Array.from({ length: zn }, (_, k) => Math.cos(2 * Math.PI * k / zn));
+const strandSin = Array.from({ length: zn }, (_, k) => Math.sin(2 * Math.PI * k / zn));
+const strandTapers = [];
 function c0(i, t, e, n, s, r) {
+  const taper = strandTapers[t] ||= Array.from({ length: t + 1 }, (_, k) => 1.35 - 0.95 * Math.pow(k / t, 0.8));
   l0.set(0.3, 1, 0.2).normalize();
   for (let o = 0; o <= t; o++) {
     let a = Math.max(0, o - 1),
@@ -7748,11 +7779,10 @@ function c0(i, t, e, n, s, r) {
       Hs.lengthSq() < 1e-6 && Hs.crossVectors(Lr, l0.set(1, 0, 0)),
       Hs.normalize(),
       Ad.crossVectors(Lr, Hs));
-    let c = e * (1.35 - 0.95 * Math.pow(o / t, 0.8));
+    let c = e * taper[o];
     for (let h = 0; h < zn; h++) {
-      let u = (h / zn) * Math.PI * 2,
-        d = Math.cos(u),
-        f = Math.sin(u),
+      let d = strandCos[h],
+        f = strandSin[h],
         p = (r + o * zn + h) * 3,
         x = Hs.x * d + Ad.x * f,
         g = Hs.y * d + Ad.y * f,
@@ -7843,6 +7873,7 @@ var Hair = class {
         x = 0.78 + e.next() * 0.42,
         g = 0.94 + e.next() * 0.12,
         m = f * a;
+      p.pickBounds = strandPickBounds(p.P, o);
       for (let y = 0; y <= o; y++) {
         let v = Math.pow(y / o, 0.7),
           _ = lerp(n[0], s[0], v) * x * g,
@@ -9382,9 +9413,12 @@ var NORMAL_GAIT = {
         (this.head = new Head(this.F, t, e, !0)),
         yield,
         yield* this.head.gen,
+        withHair && (yield* buildHeadPicker(this.head)),
+        withHair && (yield* buildCutRing(this)),
         yield,
         withHair && ((this.hair = yield* genHair(this.F, this.look.style, this.look.hairColor, this.seed * 7 + 3)), this.head.root.add(this.hair.mesh)),
         yield,
+        withHair && (yield* preparePluckMarks(this)),
         (this.body = new Body(this.look, this.F.skin, !0)),
         yield,
         yield* this.body.gen,
@@ -9454,7 +9488,7 @@ var NORMAL_GAIT = {
     dispose() {
       let t = new Set();
       this.root.traverse((n) => {
-        (n.geometry && n.geometry.dispose(),
+        (n.geometry && !n.geometry.userData.shared && n.geometry.dispose(),
           n.material && (Array.isArray(n.material) ? n.material : [n.material]).forEach((s) => t.add(s)));
       });
       for (let n of [this.hair, this.vel]) if (n) for (let s of [n.mat, n.matNT]) t.add(s);
@@ -10617,13 +10651,22 @@ var HABIT_ITEMS = {
     headphones: OT,
     pawn: BT,
   };
-function makeItem(i) {
-  let e = (HABIT_ITEMS[i] || SELF_ITEMS[i])();
-  return ((e.kind = i), (e.self = !!SELF_ITEMS[i]), e);
+const itemModels = new Map();
+function shareModel(group) {
+  group.traverse(obj => {
+    if (obj.geometry) obj.geometry.userData.shared = true;
+    if (obj.material) {
+      for (const mat of Array.isArray(obj.material) ? obj.material : [obj.material]) mat.userData.shared = true;
+    }
+  });
+  return group;
+}
+function makeItem(kind) {
+  const item = itemModels.get(kind);
+  return { ...item, g: item.g.clone() };
 }
 var Nd = null;
-function zT() {
-  if (Nd) return Nd;
+function* buildBrainTexture() {
   let i = 256,
     t = makeCanvas(i, i),
     e = t.getContext("2d"),
@@ -10631,7 +10674,8 @@ function zT() {
     s = n.getContext("2d"),
     r = e.createImageData(i, i),
     o = s.createImageData(i, i);
-  for (let c = 0; c < i; c++)
+  for (let c = 0; c < i; c++) {
+    if (c % 8 === 7) yield;
     for (let h = 0; h < i; h++) {
       let u = h / i,
         d = c / i,
@@ -10651,6 +10695,7 @@ function zT() {
       let C = v * 255;
       ((o.data[b] = C), (o.data[b + 1] = C), (o.data[b + 2] = C), (o.data[b + 3] = 255));
     }
+  }
   (e.putImageData(r, 0, 0), s.putImageData(o, 0, 0));
   let a = new CanvasTexture(t);
   ((a.colorSpace = SRGBColorSpace), (a.wrapS = a.wrapT = RepeatWrapping));
@@ -10667,7 +10712,6 @@ function zT() {
 var wc = null;
 function brainMaterial() {
   if (wc) return wc;
-  let i = zT();
   return (
     (wc = new MeshPhysicalMaterial({
       vertexColors: !0,
@@ -11616,7 +11660,7 @@ var threadMat = new LineBasicMaterial({
   opacity: 0.75,
 });
 threadMat.userData.shared = !0;
-function makeSlip(i, t = "thought") {
+function paintSlip(i, t) {
   let e = qT(i, 11),
     n = makeCanvas(1, 1),
     s = n.getContext("2d");
@@ -11628,7 +11672,10 @@ function makeSlip(i, t = "thought") {
     c = 80,
     h = Math.ceil(r + o * 2),
     u = Math.ceil(e.length * c + a + l);
-  ((n.width = h), (n.height = u), m_(s, 2, 2, h - 4, u - 4, 12));
+  n.width = Math.ceil(h / 2);
+  n.height = Math.ceil(u / 2);
+  s.scale(0.5, 0.5);
+  m_(s, 2, 2, h - 4, u - 4, 12);
   let d = s.createLinearGradient(0, 0, 0, u);
   (d.addColorStop(0, t === "faculty" ? "#fdf7ec" : "#fcfaf5"),
     d.addColorStop(1, t === "faculty" ? "#f3e6cf" : "#efe9dd"),
@@ -11654,37 +11701,59 @@ function makeSlip(i, t = "thought") {
     (s.textAlign = "center"),
     (s.textBaseline = "middle"),
     e.forEach((E, M) => s.fillText(E, h / 2, a + c * (M + 0.5) + 2)));
-  let f = new CanvasTexture(n);
-  ((f.colorSpace = SRGBColorSpace), (f.anisotropy = 4));
-  let p = h * p_,
-    x = u * p_,
-    g = new PlaneGeometry(p, x, 10, 2),
-    m = g.attributes.position;
-  for (let E = 0; E < m.count; E++) {
-    let M = m.getX(E);
-    m.setZ(E, -(M * M) / (2 * 0.09));
-  }
-  (g.computeVertexNormals(), g.translate(0, -x / 2 + 0.0016, 0));
-  let y = new MeshStandardMaterial({
-    map: f,
-    roughness: 0.92,
-    side: DoubleSide,
-    alphaTest: 0.5,
-  });
-  y.userData.ownMap = !0;
-  let v = new Mesh(g, y),
-    _ = new BufferGeometry().setFromPoints([new Vector3(), new Vector3(0, -0.01, 0)]),
-    b = new Line(_, threadMat);
-  return (
-    (b.frustumCulled = !1),
-    {
-      mesh: v,
-      thread: b,
-      W: p,
-      H: x,
-      text: i,
+  return { canvas: n, width: h * p_, height: u * p_ };
+}
+// Each page is uploaded once. Flying and held copies share the print, never the movable thread.
+const slipPrints = new Map();
+function* buildSlipPrints() {
+  const size = 1024, pad = 3;
+  let page, mat, x = pad, y = pad, rowHeight = 0;
+  const cards = [...new Set([...AGENDAS, ...PERSONAL])].map(text => [text, "thought"]);
+  for (const text of FACULTIES) cards.push([text, "faculty"]);
+  for (const [text, type] of cards) {
+    const print = paintSlip(text, type), tile = print.canvas;
+    if (x + tile.width + pad > size) {
+      x = pad;
+      y += rowHeight + 2 * pad;
+      rowHeight = 0;
     }
-  );
+    if (!page || y + tile.height + pad > size) {
+      if (mat) { renderer.initTexture(mat.map); yield; }
+      page = makeCanvas(size, size);
+      const map = new CanvasTexture(page);
+      map.colorSpace = SRGBColorSpace;
+      map.anisotropy = 4;
+      mat = new MeshStandardMaterial({ map, roughness: 0.92, side: DoubleSide, alphaTest: 0.5 });
+      mat.userData.shared = true;
+      x = y = pad;
+      rowHeight = 0;
+    }
+    page.getContext("2d").drawImage(tile, x, y);
+    const geo = new PlaneGeometry(print.width, print.height, 10, 2);
+    const pos = geo.attributes.position, uv = geo.attributes.uv;
+    for (let i = 0; i < pos.count; i++) {
+      pos.setZ(i, -(pos.getX(i) ** 2) / 0.18);
+      uv.setXY(i, (x + uv.getX(i) * tile.width) / size, 1 - (y + (1 - uv.getY(i)) * tile.height) / size);
+    }
+    geo.computeVertexNormals();
+    geo.translate(0, -print.height / 2 + 0.0016, 0);
+    geo.userData.shared = true;
+    slipPrints.set(type + "/" + text, { geo, mat, W: print.width, H: print.height });
+    rowHeight = Math.max(rowHeight, tile.height);
+    x += tile.width + 2 * pad;
+    yield;
+  }
+  renderer.initTexture(mat.map);
+}
+function makeSlip(text, type = "thought", withThread = true) {
+  const { geo, mat, W, H } = slipPrints.get(type + "/" + text);
+  const mesh = new Mesh(geo, mat);
+  let thread;
+  if (withThread) {
+    thread = new Line(new BufferGeometry().setFromPoints([new Vector3(), new Vector3(0, -0.01, 0)]), threadMat);
+    thread.frustumCulled = false;
+  }
+  return { mesh, thread, W, H, text };
 }
 var params = new URLSearchParams(location.search),
   DEBUG = params.has("debug"),
@@ -11995,7 +12064,6 @@ var game = {
   hinted: {},
   camPitch: 0,
   camPitchT: 0,
-  hitstop: 0,
   razor: null,
   lid: null,
   sprays: [],
@@ -12897,12 +12965,12 @@ function makeClump(H, parts) {
   for (let k = 0; k < N; k++) {
     let st = parts[k].st,
       si = st.i * vps * 3;
-    col.set(H.colArr.subarray(si, si + vps * 3), k * vps * 3);
-    for (let v = 0; v < vps; v++) {
-      let o = (k * vps + v) * 3;
-      ((rt[o] = st.root.x), (rt[o + 1] = st.root.y), (rt[o + 2] = st.root.z));
-    }
-    ((parts[k].ci = k), c0(st.P, seg, H.r0, pos, nor, k * vps));
+    const offset = k * vps * 3, end = si + vps * 3;
+    col.set(H.colArr.subarray(si, end), offset);
+    pos.set(H.geo.attributes.position.array.subarray(si, end), offset);
+    nor.set(H.geo.attributes.normal.array.subarray(si, end), offset);
+    rt.set(H.geo.attributes.aRoot.array.subarray(si, end), offset);
+    parts[k].ci = k;
   }
   let geo = new BufferGeometry(),
     pa = new BufferAttribute(pos, 3),
@@ -12913,7 +12981,7 @@ function makeClump(H, parts) {
     geo.setAttribute("normal", na),
     geo.setAttribute("color", new BufferAttribute(col, 3)),
     geo.setAttribute("aRoot", new BufferAttribute(rt, 3)),
-    geo.setIndex(l_(N, seg)));
+    geo.setIndex(new BufferAttribute(H.geo.index.array.slice(0, N * seg * zn * 6), 1)));
   let mesh = new Mesh(geo, H.matNT);
   return ((mesh.frustumCulled = !1), (mesh.castShadow = !0), { mesh, geo, pos, nor, vps, seg, r0: H.r0 });
 }
@@ -12932,7 +13000,7 @@ function rakeFallbackPick(sx, sy) {
     let q = v.dir.dot(c);
     q > bd && ((bd = q), (best = v));
   }
-  return best ? { st: best, k: 1 } : null;
+  return best ? { st: best, k: 1, hit } : null;
 }
 // 갈퀴로 긁기: 손가락이 닿은 두피 지점을 중심으로 큰 원(구면 위 반각 cap) 안의 가닥을 전부 걸어 당긴다
 var _rk = new Vector3();
@@ -12942,7 +13010,7 @@ function grabRake(pk, sx, sy) {
     a = TOOLS.rake,
     seg = H.seg;
   P.head.root.updateMatrixWorld();
-  let hit = raycastHead(sx, sy),
+  let hit = pk.hit || raycastHead(sx, sy),
     cdir = (hit ? hit.p : pk.st.root).clone().normalize(),
     d = hit ? hit.n.clone() : cdir.clone(),
     u = (hit ? hit.p.clone() : pk.st.root.clone()).addScaledVector(d, 0.05);
@@ -12973,8 +13041,9 @@ function grabRake(pk, sx, sy) {
         item = P.itemSet.has(st.i);
       return (item && (p = !0), { st, kg, off, bent: new Float32Array(st.P.length), item });
     });
-  (game.forceItem && !p && ((parts[0].item = !0), (p = !0)), H.hideMany(parts.map((x) => x.st.i)));
+  game.forceItem && !p && ((parts[0].item = !0), (p = !0));
   let cl = makeClump(H, parts);
+  H.hideMany(parts.map((x) => x.st.i));
   P.head.root.add(cl.mesh);
   let g = {
     type: "hair",
@@ -13010,8 +13079,7 @@ var CUT_N = 120,
   _cb = new Vector3(),
   _cc = new Vector3(),
   _cd = new Vector3();
-function cutRing(P) {
-  if (P.cut) return P.cut;
+function* buildCutRing(P) {
   let F = P.F,
     yc = F.browY + 0.032 * F.browArch + 0.075,
     base = new Float32Array(CUT_N * 3),
@@ -13021,6 +13089,7 @@ function cutRing(P) {
     cx = 0,
     cz = 0;
   for (let k = 0; k < CUT_N; k++) {
+    if (k % 8 === 7) yield;
     let ph = (k / CUT_N) * Math.PI * 2,
       sp = Math.sin(ph),
       cp = Math.cos(ph),
@@ -13105,7 +13174,6 @@ function ribbonGeo(rgba) {
   return (g.setIndex(idx), g);
 }
 function buildCutFx(P) {
-  cutRing(P);
   let marker = new Mesh(
       ribbonGeo(!1),
       new MeshBasicMaterial({
@@ -13205,7 +13273,7 @@ function moveRazor(x, y) {
   let R = game.razor,
     P = game.cur;
   if (!R || !P || P.lobo || game.state !== "hair") return;
-  let C = cutRing(P);
+  let C = P.cut;
   P.head.root.updateMatrixWorld();
   let M = P.head.root.matrixWorld,
     cam = P.head.root.worldToLocal(_rw.copy(camera.position)),
@@ -13368,8 +13436,12 @@ function brainDome(P, loop) {
     g.setAttribute("color", new BufferAttribute(new Float32Array(col), 3)),
     g.setIndex(idx),
     g.computeVertexNormals());
+  let m = new Mesh(g, brainSurfaceMaterial());
+  return ((m.castShadow = !0), (m.receiveShadow = !0), m);
+}
+function brainSurfaceMaterial() {
   if (!brainTopMat) {
-    let t = zT();
+    let t = Nd;
     ((brainTopMat = new MeshPhysicalMaterial({
       map: t.map,
       bumpMap: t.bump,
@@ -13383,8 +13455,7 @@ function brainDome(P, loop) {
     })),
       (brainTopMat.userData.shared = !0));
   }
-  let m = new Mesh(g, brainTopMat);
-  return ((m.castShadow = !0), (m.receiveShadow = !0), m);
+  return brainTopMat;
 }
 var cutMat = null;
 function cutSurfaceMat() {
@@ -13472,8 +13543,8 @@ function lobotomize(P) {
   (setTentOn(P, !1), g.add(P.hair.mesh), P.vel && (g.add(P.vel.mesh), P.vel.strands.forEach((v) => (v.plucked = !0)), (P.vel.left = 0)), (L.lidG = g));
   // 이제 머리카락은 하나도 남지 않았다
   let roots = [];
-  for (let s of P.hair.strands) s.plucked || ((s.plucked = !0), s.root.y < C.yc && roots.push(s.root));
-  ((P.plucked = P.total), roots.length && head.markDots(roots, 0, 0.0065, 0.55));
+  for (let s of P.hair.strands) s.plucked || ((s.plucked = !0), s.root.y < C.yc && roots.push(s));
+  ((P.plucked = P.total), roots.length && stampPlucked(P, roots));
   // 날아갈 방향: 위(중력 반대) + 화면 옆 + 카메라에서 조금 멀어지게
   _ca.setFromMatrixColumn(camera.matrixWorld, 0);
   _cb.setFromMatrixColumn(camera.matrixWorld, 2);
@@ -13516,7 +13587,7 @@ function lobotomize(P) {
     (P.S.hairProg = 1),
     (P.S.brainProg = 1),
     (P.brainPlucked = P.brainTotal),
-    (game.hitstop = 0.11),
+    (P.reactionHold = 0.11),
     (game.hint.razorDone = !0),
     (toolTip.show = !1),
     game.hintText && hideHint(),
@@ -13537,7 +13608,7 @@ function sprayThoughts(P, n) {
       let m = takeItem(P, Math.random() < 0.5);
       ((sc = itemScale(m) * 1.6), (obj = m.g), m.g.scale.setScalar(sc), setTimeout(() => sound.play(m.sfx, 0, 0.5), 120 + Math.random() * 300));
     } else {
-      let sl = makeSlip(pickThought(0.5 + 0.5 * Math.random()));
+      let sl = makeSlip(pickThought(0.5 + 0.5 * Math.random()), "thought", false);
       ((obj = new Group()), sl.mesh.position.y = sl.H / 2, obj.add(sl.mesh), (obj.userData.slip = sl));
     }
     (obj.position.copy(c).addScaledVector(rt, (Math.random() - 0.5) * 0.08), scene.add(obj));
@@ -13648,7 +13719,8 @@ var toolModels = {
     rake: makeRakeModel(),
     razor: makeRazorModel(),
   },
-  tapeCursor = makeTapeModel();
+  tapeCursor = makeTapeModel(),
+  heldTape = shareModel(tapeCursor.clone());
 tapeCursor.visible = !1;
 scene.add(tapeCursor);
 function activeTool() {
@@ -13854,9 +13926,9 @@ function raycastScalp(i, t) {
   (ndc.set((i / innerWidth) * 2 - 1, -(t / innerHeight) * 2 + 1),
     raycaster.setFromCamera(ndc, camera),
     e.head.root.updateMatrixWorld());
-  let n = raycaster.intersectObject(e.head.mesh, !1);
-  if (!n.length) return null;
-  let s = e.head.root.worldToLocal(n[0].point.clone());
+  const hit = hitHead(e.head);
+  if (!hit) return null;
+  let s = e.head.root.worldToLocal(hit.point);
   return s.clone().normalize().y < 0.12 ? null : s;
 }
 // ───────── 뇌 단계: 솜털 ─────────
@@ -14030,7 +14102,7 @@ function updateVellus(P) {
   ra.needsUpdate = !0;
 }
 function enterVellus(P) {
-  ((P.head.skinMat.userData.u.uBumpOn.value = 0), chunkGeo(0), refreshShop());
+  ((P.head.skinMat.userData.u.uBumpOn.value = 0), refreshShop());
 }
 // 굵은 털은 다른 솜털이 다 뽑힌 뒤에야 집힌다
 function velPickable(P, s) {
@@ -14195,7 +14267,7 @@ function grabVellus(v0, sx, sy) {
     (TENT.uTentR.value = T.tentR * (thickPull ? 1.4 : 1)),
     beginGrab(g));
   if (tool === "tape") {
-    let m = makeTapeModel();
+    let m = heldTape.clone();
     (scene.add(m), (g.tapeObj = m), P.head.root.updateMatrixWorld());
     let y = P.head.root.getWorldQuaternion(new Quaternion()),
       v = g.ta.clone().applyQuaternion(y),
@@ -14360,6 +14432,12 @@ function tryGrab(i, t) {
 var ks = new Vector3(),
   Cc = new Vector3(),
   Ic = new Vector3();
+function strandPickBounds(points, segments) {
+  const bounds = new qi.Box3();
+  const end = Math.max(2, Math.ceil(segments * 0.75));
+  for (let k = 0; k <= end; k++) bounds.expandByPoint(Ic.fromArray(points, 3 * k));
+  return bounds;
+}
 function grabHair(i, t, e) {
   if (game.tool === "rake") return grabRake(i, t, e);
   let n = game.cur,
@@ -14390,8 +14468,9 @@ function grabHair(i, t, e) {
   if (a.max > 1) {
     let m = Math.max(2, Math.ceil(l * 0.75)),
       y = [];
+    const reach = o === "tape" ? Math.hypot(a.ra, 0.07) : a.radius;
     for (let v of s.strands) {
-      if (v.plucked || v === r) continue;
+      if (v.plucked || v === r || v.pickBounds.distanceToPoint(u) > reach + 1e-6) continue;
       let _ = v.P,
         b = 1,
         E = -1,
@@ -14481,7 +14560,7 @@ function grabHair(i, t, e) {
     beginGrab(g),
     o === "tape")
   ) {
-    let m = makeTapeModel();
+    let m = heldTape.clone();
     (scene.add(m), (g.tapeObj = m), n.head.root.updateMatrixWorld());
     let y = n.head.root.getWorldQuaternion(new Quaternion()),
       v = g.ta.clone().applyQuaternion(y),
@@ -14495,15 +14574,79 @@ function grabHair(i, t, e) {
       ? sound.play("clack", g.pan, 0.45)
       : o === "glove" && (sound.play("gloveGrab", g.pan, 0.9), (n.ctl.flinch = Math.max(n.ctl.flinch, 0.4)));
 }
+let headPickLayout;
+function makeHeadPickLayout(geometry) {
+  const indices = [], blocks = [], blockSize = 12;
+  const source = geometry.index.array;
+  for (let row = 0; row < Sc; row += blockSize) {
+    for (let col = 0; col < ia; col += blockSize) {
+      const endRow = Math.min(row + blockSize, Sc), endCol = Math.min(col + blockSize, ia);
+      const start = indices.length;
+      for (let y = row; y < endRow; y++) {
+        const rowStart = y === 0 ? 0 : ia * 3 + (y - 1) * ia * 6;
+        const count = y === 0 || y === Sc - 1 ? 3 : 6;
+        for (let k = rowStart + col * count; k < rowStart + endCol * count; k++) indices.push(source[k]);
+      }
+      blocks.push({ row, col, endRow, endCol, start, count: indices.length - start });
+    }
+  }
+  return { index: new BufferAttribute(new Uint32Array(indices), 1), blocks };
+}
+function* buildHeadPicker(head) {
+  const layout = headPickLayout ||= makeHeadPickLayout(head.geo);
+  const geo = new BufferGeometry();
+  geo.setIndex(layout.index);
+  geo.setAttribute("position", head.geo.attributes.position);
+  geo.morphAttributes.position = head.geo.morphAttributes.position;
+  geo.morphTargetsRelative = true;
+  geo.boundingSphere = head.geo.boundingSphere;
+  const mesh = new Mesh(geo, head.mesh.material);
+  mesh.morphTargetInfluences = head.mesh.morphTargetInfluences;
+  const bounds = [], pos = geo.attributes.position.array;
+  for (const block of layout.blocks) {
+    const box = new qi.Box3();
+    let maxDelta = 0;
+    for (let y = block.row; y <= block.endRow; y++) {
+      for (let x = block.col; x <= block.endCol; x++) {
+        const off = 3 * (y * (ia + 1) + x);
+        let dx = 0, dy = 0, dz = 0;
+        for (const { array } of geo.morphAttributes.position) {
+          dx += Math.abs(array[off]); dy += Math.abs(array[off+1]); dz += Math.abs(array[off+2]);
+        }
+        box.expandByPoint(_pickVertex.set(pos[off]-dx, pos[off+1]-dy, pos[off+2]-dz));
+        box.expandByPoint(_pickVertex.set(pos[off]+dx, pos[off+1]+dy, pos[off+2]+dz));
+        maxDelta = Math.max(maxDelta, dx, dy, dz);
+      }
+    }
+    bounds.push({ box, maxDelta, start: block.start, count: block.count });
+    yield;
+  }
+  head.picker = { mesh, bounds };
+}
+const _pickMatrix = new Matrix4(), _pickRay = new qi.Ray(), _pickBox = new qi.Box3(), _pickVertex = new Vector3();
+function hitHead(head) {
+  const { mesh, bounds } = head.picker;
+  mesh.matrixWorld.copy(head.mesh.matrixWorld);
+  _pickRay.copy(raycaster.ray).applyMatrix4(_pickMatrix.copy(mesh.matrixWorld).invert());
+  const extra = Math.max(0, ...mesh.morphTargetInfluences.map(w => Math.abs(w) - 1));
+  const hits = [];
+  for (const block of bounds) {
+    if (!_pickRay.intersectsBox(_pickBox.copy(block.box).expandByScalar(extra * block.maxDelta))) continue;
+    mesh.geometry.setDrawRange(block.start, block.count);
+    mesh.raycast(raycaster, hits);
+  }
+  let nearest = null;
+  for (const hit of hits) if (!nearest || hit.distance < nearest.distance) nearest = hit;
+  return nearest;
+}
 function raycastHead(i, t) {
   let e = game.cur;
   (ndc.set((i / innerWidth) * 2 - 1, -(t / innerHeight) * 2 + 1),
     raycaster.setFromCamera(ndc, camera),
     e.head.root.updateMatrixWorld());
-  let n = raycaster.intersectObject(e.head.mesh, !1);
-  if (!n.length) return null;
-  let s = e.head.root.worldToLocal(n[0].point.clone()),
-    r = n[0].face ? n[0].face.normal.clone().normalize() : s.clone().normalize();
+  const hit = hitHead(e.head);
+  if (!hit) return null;
+  let s = e.head.root.worldToLocal(hit.point), r = hit.face.normal.normalize();
   return (
     r.dot(s.clone().normalize()) < 0.2 && r.copy(s).normalize(),
     {
@@ -14570,7 +14713,7 @@ function updateGrab(i) {
     e.head.root.getWorldQuaternion(fs).invert(),
     TENT.uTentD.value.copy(Pc).applyQuaternion(fs).normalize(),
     (TENT.uTentA.value = (u / HEAD_SCALE) * (l ? t.tentK : c.tentK * (t.willItem ? 1.3 : 1) * (t.deep ? 1.35 : 1))),
-    (l ? pullVellus(t, e) : bendStrands(t, e), t.tapeObj))
+    (l ? pullVellus(t, e) : bendStrands(t, e, o < 1), t.tapeObj))
   ) {
     (t.tapeObj.position.copy(t.gripW), t.tapeObj.rotation.set(0, 0, 0), e.head.root.getWorldQuaternion(fs));
     let x = _n.copy(t.ta).applyQuaternion(fs),
@@ -14622,7 +14765,7 @@ function vibe(p) {
     } catch (e) {}
 }
 var zd = new Vector3();
-function bendStrands(i, t) {
+function bendStrands(i, t, draw) {
   let e = TENT.uTentD.value,
     n = TENT.uTentA.value,
     s = TENT.uTentC.value,
@@ -14658,9 +14801,12 @@ function bendStrands(i, t) {
           (c[_ * 3] = zd2.x),
           (c[_ * 3 + 1] = zd2.y),
           (c[_ * 3 + 2] = zd2.z));
-    i.clump ? c0(c, o, i.clump.r0, i.clump.pos, i.clump.nor, a.ci * i.clump.vps) : updateStrandMesh(a.mesh, c);
+    if (draw) {
+      if (i.clump) c0(c, o, i.clump.r0, i.clump.pos, i.clump.nor, a.ci * i.clump.vps);
+      else updateStrandMesh(a.mesh, c);
+    }
   }
-  i.clump && clumpFlush(i.clump);
+  if (draw && i.clump) clumpFlush(i.clump);
 }
 var zd2 = new Vector3();
 var _bp = new Vector3(),
@@ -14671,54 +14817,33 @@ var A0 = new Vector3(0, -1, 0),
   Ew = new Vector3(),
   FA = new Vector3(),
   Ur = new Vector3();
+const _hangPoint = new Vector3(), _hangRoot = new Vector3();
+const _hangTipQ = new Quaternion(), _hangRootQ = new Quaternion(), _hangSwing = new Quaternion(), _hangTarget = new Quaternion();
 function hangStrands(i, t) {
   let e = i.lastX !== void 0 ? (i.carry.position.x - i.lastX) / Math.max(t, 0.001) : 0;
-  ((i.sw = damp(i.sw || 0, clamp(-e * 1.5, -0.6, 0.6), 8, t)),
-    Ur.copy(A0).applyQuaternion(fs.copy(i.carry.quaternion).invert()));
+  i.sw = damp(i.sw || 0, clamp(-e * 1.5, -0.6, 0.6), 8, t);
+  Ur.copy(A0).applyQuaternion(fs.copy(i.carry.quaternion).invert());
+  _hangSwing.setFromAxisAngle(_n.set(0, 0, 1), i.sw);
   for (let n of i.parts) {
-    let s = n.hang,
-      r = s.kg,
-      o = s.pts.length - 1;
-    s.t += t;
-    let a = easeOutCubic(clamp(s.t / 0.5));
-    (s.Q ||
-      ((s.base = s.pts[r].clone()),
-      (s.Q = s.pts.map((u) => u.clone().sub(s.base))),
-      (s.tipC = s.Q[o].clone().normalize()),
-      (s.rootC = s.Q[0].lengthSq() > 1e-12 ? s.Q[0].clone().normalize() : A0.clone()),
-      (s.qTip = new Quaternion()),
-      (s.qRoot = new Quaternion()),
-      (s.qa = new Quaternion()),
-      (s.qs = new Quaternion())),
-      s.qTip.setFromUnitVectors(s.tipC, Ur),
-      s.qRoot.setFromUnitVectors(s.rootC, Ur),
-      s.qs.setFromAxisAngle(_n.set(0, 0, 1), i.sw));
-    let l = s.pts;
-    for (let u = 0; u <= o; u++) {
-      if (u === r) {
-        l[u].copy(s.base);
-        continue;
-      }
-      let d = u > r;
-      (s.qa.identity().slerp(d ? s.qTip : s.qRoot, a * (d ? 0.92 : 0.6 + 0.35 * (n.item ? 1 : 0))),
-        s.qa.premultiply(s.qs),
-        l[u].copy(s.Q[u]).applyQuaternion(s.qa).add(s.base));
-    }
-    let c = s.flat;
-    for (let u = 0; u <= o; u++) ((c[u * 3] = l[u].x), (c[u * 3 + 1] = l[u].y), (c[u * 3 + 2] = l[u].z));
-    i.clump ? c0(c, o, i.clump.r0, i.clump.pos, i.clump.nor, n.ci * i.clump.vps) : updateStrandMesh(n.mesh, c);
-    let h = Ew.copy(l[0]).sub(l[1]).normalize();
+    const s = n.hang, c = s.flat;
+    const a = easeOutCubic(clamp((s.t += t) / 0.5));
+    _hangTipQ.identity().slerp(_hangTarget.setFromUnitVectors(s.tipDir, Ur), a * 0.92).premultiply(_hangSwing);
+    _hangRootQ.identity().slerp(_hangTarget.setFromUnitVectors(s.rootDir, Ur), a * (n.item ? 0.95 : 0.6)).premultiply(_hangSwing);
+    for (let k = 0; k < c.length; k += 3)
+      _hangPoint.fromArray(s.offsets, k).applyQuaternion(k > n.kg * 3 ? _hangTipQ : _hangRootQ).add(s.base).toArray(c, k);
+    i.clump ? c0(c, i.clump.seg, i.clump.r0, i.clump.pos, i.clump.nor, n.ci * i.clump.vps) : updateStrandMesh(n.mesh, c);
+    const h = Ew.copy(_hangRoot.fromArray(c)).sub(_hangPoint.fromArray(c, 3)).normalize();
     if (
       (i.clump
-        ? (_bq.setFromUnitVectors(_n.set(0, 1, 0), h), placeRootInstances(i, n, l[0], h, _bq))
-        : n.bulb && (n.bulb.position.copy(l[0]), n.bulb.quaternion.setFromUnitVectors(_n.set(0, 1, 0), h)),
+        ? (_bq.setFromUnitVectors(_n.set(0, 1, 0), h), placeRootInstances(i, n, _hangRoot, h, _bq))
+        : n.bulb && (n.bulb.position.copy(_hangRoot), n.bulb.quaternion.setFromUnitVectors(_n.set(0, 1, 0), h)),
       n.slip &&
-        ((n.rootEnd = (n.rootEnd || new Vector3()).copy(l[0]).addScaledVector(h, n.rk ? rootExtent(n.rk) : 0)),
+        ((n.rootEnd = (n.rootEnd || new Vector3()).copy(_hangRoot).addScaledVector(h, n.rk ? rootExtent(n.rk) : 0)),
         (n.outDir = (n.outDir || new Vector3()).copy(h))),
       n.it)
     ) {
       let u = n.it;
-      u.g.position.copy(l[0]).addScaledVector(h, u.r * u.sc * 0.9);
+      u.g.position.copy(_hangRoot).addScaledVector(h, u.r * u.sc * 0.9);
       let d = i.carry.localToWorld(_n.copy(u.g.position)),
         f = d.clone().add(camera.position.clone().sub(d).normalize());
       u.g.lookAt(f);
@@ -14825,8 +14950,8 @@ function layoutSlips(i, t) {
     : h < top && (i.raise = (i.raise || 0) - (top - h) * 0.35),
     (i.raise = clamp(i.raise || 0, -innerHeight * 0.5, Math.max(0, i.sy - 50))));
 }
-function attachSlip(i, t, e, n) {
-  let s = makeSlip(t, e);
+function attachSlip(i, t, n) {
+  let s = makeSlip(t);
   return (
     i.carry.add(s.mesh),
     i.carry.add(s.thread),
@@ -14873,16 +14998,9 @@ function rootTintMat(k) {
   return rootTintMats[j];
 }
 // 뇌 조각 모양은 몇 개만 미리 빚어 두고 돌려 쓴다(한 번에 수십 개를 뽑아도 끊기지 않게)
-var chunkGeos = null;
-function chunkGeo(j) {
-  if (!chunkGeos) {
-    chunkGeos = [];
-    for (let k = 0; k < 8; k++) {
-      let m = makeBrainChunk(4271 + k * 131, 1, 10);
-      ((m.geometry.userData.shared = !0), chunkGeos.push(m.geometry));
-    }
-  }
-  return chunkGeos[(j === void 0 ? Math.floor(Math.random() * 8) : j) % 8];
+const chunkGeos = [];
+function chunkGeo(index = Math.floor(Math.random() * 8)) {
+  return chunkGeos[index % chunkGeos.length];
 }
 // lp: 이 가닥을 뽑은 뒤 뽑힌 비율
 function rootLook(lp, canBead, noTail) {
@@ -14900,7 +15018,8 @@ function makeRoot(rk) {
   (b.scale.set(w, rk.by, w), (b.position.y = 8e-4), g.add(b));
   let y = 8e-4 + rk.by * 0.85;
   if (rk.coil) {
-    let t = new Mesh(coilGeo(rk.L), nerveMat);
+    let t = new Mesh(coilModels[Math.floor(Math.random() * coilModels.length)], nerveMat);
+    t.scale.y = rk.L / 0.035;
     ((t.position.y = y), g.add(t), (y += rk.L));
   } else if (rk.L > 0) {
     let t = new Mesh(tailGeo, nerveMat);
@@ -14976,7 +15095,7 @@ function makeStub(P, st) {
     let f = (k / n) * STUB_LEN;
     ((q[k * 3] = src[0] + d.x * f), (q[k * 3 + 1] = src[1] + d.y * f), (q[k * 3 + 2] = src[2] + d.z * f));
   }
-  ((st.P = q), (st.stub = !0), P.hair.show(st.i));
+  ((st.P = q), (st.pickBounds = strandPickBounds(q, n)), (st.stub = !0), P.hair.show(st.i));
   game.hint.broke || ((game.hint.broke = !0), showHint("너무 세게 당기면 끊어져요", 2.6));
 }
 // 연달아 뽑으면 소리가 아주 조금씩 높아진다(2초 넘게 쉬면 제자리). 글자·숫자는 띄우지 않는다
@@ -14990,14 +15109,14 @@ function streakPitch() {
 function popFeel(i, t) {
   let c = i.parts.length;
   if (i.broke) {
-    ((game.hitstop = Math.max(game.hitstop || 0, 0.02)), vibe(8));
+    ((t.reactionHold = Math.max(t.reactionHold || 0, 0.02)), vibe(8));
     return;
   }
   if (i.deepOut) {
-    ((game.hitstop = Math.max(game.hitstop || 0, 0.16)), (game.punch = 1), vibe([40, 35, 70]));
+    ((t.reactionHold = Math.max(t.reactionHold || 0, 0.16)), (game.punch = 1), vibe([40, 35, 70]));
     ((t.ctl.headJerk = Math.max(t.ctl.headJerk, 1.9)), sound.play("squelch", i.pan, 0.55));
   } else {
-    ((game.hitstop = Math.max(game.hitstop || 0, c > 1 ? 0.07 : 0.045)), vibe(c > 1 ? 26 : 18));
+    ((t.reactionHold = Math.max(t.reactionHold || 0, c > 1 ? 0.07 : 0.045)), vibe(c > 1 ? 26 : 18));
   }
   // 천천히 깔끔하게 뽑았으면 모근이 반짝
   i.clean && !i.clump && i.parts[0].bulb && addGlint(i.parts[0].bulb, i.deepOut ? 1.5 : 1);
@@ -15134,7 +15253,7 @@ function giveMoney() {
   ((game.money -= GIFT_PRICE), (game.moneyArmed = !1), (game.gifts = (game.gifts || 0) + 1), refreshShop(), saveGame(), hideHint());
   for (let t of ui.tools.querySelectorAll("button")) t.classList.toggle("on", t.dataset.tool === game.tool);
   ((P.S.happyT = 1), (P.giftK = 0), (P.yawT = Math.round(P.yaw / (Math.PI * 2)) * Math.PI * 2), (P.ctl.headJerk = 0.6));
-  let b = makeMoneyBundle();
+  let b = moneyModel.clone();
   P.root.updateMatrixWorld(!0);
   let from = camera.position.clone().addScaledVector(camera.getWorldDirection(new Vector3()), 0.45);
   from.y -= 0.12;
@@ -15322,19 +15441,18 @@ function popGrab() {
     ((i.broke = brk), (i.clean = clean), (i.deepOut = !brk && (i.tool === "tweezers" || i.tool === "clamp") && i.parts.some((u) => u.st.deep)));
     for (let u of i.parts) {
       let d = u.st;
-      brk ? (u.broken = !0) : ((d.plucked = !0), t.plucked++, r.push(d.root));
+      brk ? (u.broken = !0) : ((d.plucked = !0), t.plucked++, r.push(d));
       u.rk = d.deep && !brk ? deepRootLook() : rootLook(t.plucked / t.total, beads < 6, u.item);
       u.rk.bead && beads++;
       i.clump || (u.mesh.removeFromParent(), e.add(u.mesh), (u.mesh.userData.r0 = t.hair.r0 * HEAD_SCALE * (d.deep ? DEEP_R : 1)));
-      let f = u.bent,
-        p = [];
-      for (let g = 0; g <= s; g++) p.push(new Vector3(f[g * 3], f[g * 3 + 1], f[g * 3 + 2]).applyMatrix4(n));
-      u.hang = {
-        pts: p,
-        kg: u.kg,
-        t: 0,
-        flat: new Float32Array((s + 1) * 3),
-      };
+      const offsets = u.bent;
+      const base = new Vector3().fromArray(offsets, 3 * u.kg).applyMatrix4(n);
+      for (let k = 0; k < offsets.length; k += 3)
+        _hangPoint.fromArray(offsets, k).applyMatrix4(n).sub(base).toArray(offsets, k);
+      const rootDir = new Vector3().fromArray(offsets);
+      rootDir.lengthSq() > 1e-12 ? rootDir.normalize() : rootDir.copy(A0);
+      u.hang = { base, rootDir, tipDir: new Vector3().fromArray(offsets, 3 * s).normalize(),
+        offsets, flat: new Float32Array(offsets.length), t: 0 };
       i.clump || u.broken || ((u.bulb = makeRoot(u.rk)), e.add(u.bulb));
       if (u.item) {
         t.itemSet.delete(d.i);
@@ -15362,7 +15480,7 @@ function popGrab() {
       (i.bulbs.frustumCulled = !1),
       e.add(i.bulbs),
       rootInstances(i, e));
-    r.length && t.head.markDots(r, 0, 0.0065, 0.55);
+    r.length && stampPlucked(t, r);
     // 끊긴 가닥은 두피에 짧은 밑동으로 남아, 한 번 더 집어서 뽑아야 한다
     brk && makeStub(t, p0);
     let o = i.tool === "tweezers" ? 1 : i.tool === "clamp" ? 2 : i.tool === "tape" ? 3 : i.tool === "rake" ? 5 : 4,
@@ -15370,7 +15488,7 @@ function popGrab() {
       l = t.plucked / t.total;
     (a.forEach((u, d) => {
       // 뿌리 깊은 생각: 대물 가닥에서는 사회 의제 쪽이 나온다
-      u.slip = attachSlip(i, u.st.deep ? pickAgenda() : pickThought(l), "thought", d);
+      u.slip = attachSlip(i, u.st.deep ? pickAgenda() : pickThought(l), d);
     }),
       a.length && setTimeout(() => sound.play("paper", i.pan, 0.22), 110),
       i.tapeObj && (e.attach(i.tapeObj), (i.showQ = tapeShowQuat(i))));
@@ -15448,8 +15566,9 @@ function popGrab() {
         rb,
         flat: new Float32Array((seg + 1) * 3),
       };
-      t.head.markDots([s.root], 1, s.thick ? 0.032 : 0.017, 0.9);
+      t.head.markDots([s.root], 1, s.thick ? 0.032 : 0.017, 0.9, false);
     }
+    t.head.uploadMarks();
     // 끊어지는 끈적한 실: 첫 가닥의 모공에서
     let a = new Tube(10, 6, gooMat);
     (scene.add(a.mesh),
@@ -15475,7 +15594,7 @@ function popGrab() {
       t.body.setStage(t.S.brainProg >= 0.66 ? 2 : t.S.brainProg >= 0.3 ? 1 : 0),
       game.hint.brain || ((game.hint.brain = !0), game.hintText && hideHint()),
       (sound.pitch = 1),
-      (game.hitstop = Math.max(game.hitstop || 0, i.thickPull ? 0.12 : 0.05)),
+      (t.reactionHold = Math.max(t.reactionHold || 0, i.thickPull ? 0.12 : 0.05)),
       i.thickPull && (game.punch = 1),
       vibe(i.thickPull ? [30, 40, 60] : 16),
       hangVellus(i, 0));
@@ -16034,6 +16153,12 @@ function updatePeople(i) {
     let n = e === game.cur;
     if (((e.faceTick = (e.faceTick + 1) % 3), n || e.faceTick === 0)) {
       let r = n ? i : i * 3;
+      // Hold the guest’s expression on impact while the tool, camera, flying objects and chewing keep time.
+      if (n && e.reactionHold > 0) {
+        const held = Math.min(i, e.reactionHold);
+        e.reactionHold -= held;
+        r -= held * 0.88;
+      }
       (e.head.root.updateMatrixWorld(),
         e.S.eyeTarget.copy(camera.position),
         e.head.root.worldToLocal(e.S.eyeTarget),
@@ -16544,8 +16669,7 @@ function frame(now) {
     lastFrameT = now;
     if (!intervalChanged) adaptResolution(elapsed, interval || 1000 / 45, !resting);
     const dt = Math.min(0.05, elapsed / 1000);
-    let simDt = dt * (game.speed || 1);
-    if (game.hitstop > 0) { game.hitstop -= dt; simDt *= 0.12; }
+    const simDt = dt * (game.speed || 1);
     runJobs(game.jobBudget || (game.grab || game.razor ? 2 : touchGraphics ? 4 : 6));
     step(simDt);
     if (touchGraphics && now >= nextShadowAt) {
@@ -16581,6 +16705,71 @@ function step(i) {
   game.cur && updateCutFx(game.cur, i);
   for (let p of [game.cur, ...game.leaving]) p && p.lobo && updateLobo(p, i);
 }
+let moneyModel;
+const coilModels = [];
+function* buildToolEffects() {
+  yield* buildBrainTexture();
+  for (const map of [Nd.map, Nd.bump]) { renderer.initTexture(map); yield; }
+  for (let k = 0; k < 8; k++) {
+    const geo = makeBrainChunk(4271 + k * 131, 1, 10).geometry;
+    geo.userData.shared = true;
+    chunkGeos.push(geo);
+    yield;
+    const coil = coilGeo(0.035);
+    coil.userData.shared = true;
+    coilModels.push(coil);
+    yield;
+  }
+  const textures = new Set();
+  for (const [kind, build] of Object.entries({ ...HABIT_ITEMS, ...SELF_ITEMS })) {
+    const item = build();
+    shareModel(item.g);
+    itemModels.set(kind, { ...item, kind, self: !!SELF_ITEMS[kind] });
+    item.g.traverse(obj => {
+      if (!obj.material) return;
+      for (const mat of Array.isArray(obj.material) ? obj.material : [obj.material]) {
+        if (mat.map) textures.add(mat.map);
+      }
+    });
+    yield;
+  }
+  moneyModel = shareModel(makeMoneyBundle());
+  textures.add(moneyTex.top);
+  textures.add(moneyTex.band);
+  for (const map of textures) { renderer.initTexture(map); yield; }
+  yield* buildSlipPrints();
+}
+// Prepare the variants actually used by a pull (including colored instancing) and the clipped face.
+async function prepareToolPrograms(person) {
+  const samples = new Group();
+  for (const { g } of itemModels.values()) samples.add(g.clone());
+  samples.add(heldTape.clone(), moneyModel.clone());
+  for (const tool of Object.values(toolModels)) samples.add(tool.g.clone());
+  const slip = makeSlip(AGENDAS[0]);
+  samples.add(slip.mesh, slip.thread);
+  const bulb = new qi.InstancedMesh(bulbGeo, bulbMat, 1);
+  bulb.setColorAt(0, new Color(0xffffff));
+  const tails = new qi.InstancedMesh(tailGeo, nerveMat, 1);
+  const beads = new qi.InstancedMesh(chunkGeos[0], brainMaterial(), 1);
+  samples.add(bulb, tails, beads, new Mesh(bulbGeo, bulbMat), new Mesh(tailGeo, nerveMat),
+    new Mesh(chunkGeos[0], brainMaterial()), new Mesh(chunkGeos[0], brainSurfaceMaterial()),
+    new Mesh(chunkGeos[0], cutSurfaceMat()), new Mesh(dropGeo, dropMat),
+    new Mesh(person.hair.geo, person.hair.matNT), new Mesh(person.vel.geo, person.vel.matNT));
+  const head = person.head, plane = new qi.Plane();
+  const clipped = [head.skinMat, head.browMat];
+  samples.add(head.mesh.clone(false));
+  head.root.traverse(obj => { if (obj.isMesh && obj.material === head.browMat) samples.add(obj.clone(false)); });
+  for (const mat of clipped) { mat.clippingPlanes = [plane]; mat.clipShadows = true; }
+  try {
+    await renderer.compileAsync(samples, camera, scene);
+  } catch (error) {
+    console.warn("WebGL effect preparation was interrupted", error);
+  } finally {
+    for (const mat of clipped) { mat.clippingPlanes = null; mat.clipShadows = false; mat.needsUpdate = true; }
+    for (const inst of [bulb, tails, beads]) inst.dispose();
+    slip.thread.geometry.dispose();
+  }
+}
 async function boot() {
   loadGame();
   updateCamera(0, !0);
@@ -16588,6 +16777,7 @@ async function boot() {
     t = performance.now();
   await queueJob(i.buildGen());
   game.buildMs = Math.round(performance.now() - t);
+  await queueJob(buildToolEffects());
   placePerson(i, 0, 0);
   setShadows(i, true);
   game.cur = i;
@@ -16597,6 +16787,7 @@ async function boot() {
   camTarget.copy(i.head.root.getWorldPosition(new Vector3()));
   camTarget.x = 0;
   updateCamera(0, true);
+  await prepareToolPrograms(i);
   startHair(i);
   queueJob(buildOperator()).then(shot => { operatorShot = shot; });
   refreshShop();
@@ -16805,7 +16996,6 @@ DEBUG &&
       // 지금 화면에서 절개선(이쪽을 보는 반 바퀴)의 왼쪽 끝·오른쪽 끝·가운데
       let P = game.cur;
       if (!P) return null;
-      cutRing(P);
       P.head.root.updateMatrixWorld();
       let cam = P.head.root.worldToLocal(camera.position.clone()),
         pts = [];
