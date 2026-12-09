@@ -9415,6 +9415,7 @@ var NORMAL_GAIT = {
         yield* this.head.gen,
         withHair && (yield* buildHeadPicker(this.head)),
         withHair && (yield* buildCutRing(this)),
+        withHair && (yield* prepareCutSurfaces(this)),
         yield,
         withHair && ((this.hair = yield* genHair(this.F, this.look.style, this.look.hairColor, this.seed * 7 + 3)), this.head.root.add(this.hair.mesh)),
         yield,
@@ -9486,6 +9487,12 @@ var NORMAL_GAIT = {
         this.head.apply(t, 0, 0.016));
     }
     dispose() {
+      if (this.cut?.lid) this.cut.lid.material.dispose();
+      if (this.cut?.surfaces) {
+        for (const geo of this.cut.surfaces.geometries) geo.dispose();
+        this.cut.surfaces = null;
+      }
+      if (this.hair?.spareClump) this.hair.spareClump.geo.dispose();
       let t = new Set();
       this.root.traverse((n) => {
         (n.geometry && !n.geometry.userData.shared && n.geometry.dispose(),
@@ -12954,41 +12961,56 @@ function makeRazorModel() {
 }
 // ───────── 많이 뽑을 때(갈퀴): 뽑힌 가닥들을 메시 하나로 묶어 그린다 ─────────
 function makeClump(H, parts) {
-  let seg = H.seg,
-    vps = (seg + 1) * zn,
-    N = parts.length,
-    n3 = N * vps * 3,
-    pos = new Float32Array(n3),
-    nor = new Float32Array(n3),
-    col = new Float32Array(n3),
-    rt = new Float32Array(n3);
-  for (let k = 0; k < N; k++) {
-    let st = parts[k].st,
-      si = st.i * vps * 3;
-    const offset = k * vps * 3, end = si + vps * 3;
-    col.set(H.colArr.subarray(si, end), offset);
-    pos.set(H.geo.attributes.position.array.subarray(si, end), offset);
-    nor.set(H.geo.attributes.normal.array.subarray(si, end), offset);
-    rt.set(H.geo.attributes.aRoot.array.subarray(si, end), offset);
-    parts[k].ci = k;
+  const seg = H.seg, vps = (seg + 1) * zn, count = parts.length;
+  let cl = H.spareClump;
+  H.spareClump = null;
+  if (!cl || cl.capacity < count) {
+    if (cl) cl.geo.dispose();
+    const geo = new BufferGeometry(), length = count * vps * 3;
+    for (const key of ["position", "normal", "color", "aRoot"]) {
+      geo.setAttribute(key, new BufferAttribute(new Float32Array(length), 3).setUsage(qi.DynamicDrawUsage));
+    }
+    geo.setIndex(new BufferAttribute(H.geo.index.array.slice(0, count * seg * zn * 6), 1));
+    const mesh = new Mesh(geo, H.matNT);
+    mesh.frustumCulled = false;
+    mesh.castShadow = true;
+    cl = { mesh, geo, capacity: count, vps, seg, pos: geo.attributes.position.array, nor: geo.attributes.normal.array };
   }
-  let geo = new BufferGeometry(),
-    pa = new BufferAttribute(pos, 3),
-    na = new BufferAttribute(nor, 3);
-  (pa.setUsage(qi.DynamicDrawUsage),
-    na.setUsage(qi.DynamicDrawUsage),
-    geo.setAttribute("position", pa),
-    geo.setAttribute("normal", na),
-    geo.setAttribute("color", new BufferAttribute(col, 3)),
-    geo.setAttribute("aRoot", new BufferAttribute(rt, 3)),
-    geo.setIndex(new BufferAttribute(H.geo.index.array.slice(0, N * seg * zn * 6), 1)));
-  let mesh = new Mesh(geo, H.matNT);
-  return ((mesh.frustumCulled = !1), (mesh.castShadow = !0), { mesh, geo, pos, nor, vps, seg, r0: H.r0 });
+  cl.count = count;
+  cl.r0 = H.r0;
+  cl.geo.setDrawRange(0, count * seg * zn * 6);
+  for (const [key, attr] of Object.entries(cl.geo.attributes)) {
+    const src = H.geo.attributes[key].array, span = vps * 3;
+    for (let k = 0; k < count; k++) {
+      const start = parts[k].st.i * span;
+      attr.array.set(src.subarray(start, start + span), k * span);
+    }
+    attr.clearUpdateRanges();
+    attr.addUpdateRange(0, count * span);
+    attr.needsUpdate = true;
+  }
+  for (let k = 0; k < count; k++) parts[k].ci = k;
+  return cl;
+}
+function recycleClump(person, cl) {
+  cl.mesh.removeFromParent();
+  const spare = person.hair.spareClump;
+  if (person !== game.cur || (spare && spare.capacity >= cl.capacity)) {
+    cl.geo.dispose();
+    return;
+  }
+  if (spare) spare.geo.dispose();
+  person.hair.spareClump = cl;
 }
 function clumpFlush(cl) {
-  ((cl.geo.attributes.position.needsUpdate = !0), (cl.geo.attributes.normal.needsUpdate = !0));
+  for (const key of ["position", "normal"]) {
+    const attr = cl.geo.attributes[key];
+    attr.clearUpdateRanges();
+    attr.addUpdateRange(0, cl.count * cl.vps * 3);
+    attr.needsUpdate = true;
+  }
 }
-function rakeFallbackPick(sx, sy) {
+function rakeScalpPick(sx, sy) {
   let P = game.cur,
     hit = raycastHead(sx, sy);
   if (!hit) return null;
@@ -13356,15 +13378,17 @@ var CUT_BANDS = [
   [-0.07, -0.084, [0.93, 0.88, 0.76], [0.9, 0.84, 0.72]],
   [-0.084, -0.094, [0.78, 0.55, 0.56], [0.7, 0.45, 0.48]],
 ];
-function capRingsGeo(P, pts, faceDown) {
+function* capRingsGeo(P, pts) {
   let loops = [],
     pos = [],
     col = [],
     idx = [],
     rng = new Rng(P.seed + 77),
     skin = P.F.skin;
-  CUT_BANDS[0][2] = CUT_BANDS[0][3] = [skin[0] * 0.95, skin[1] * 0.8, skin[2] * 0.75];
+  const skinColor = [skin[0] * 0.95, skin[1] * 0.8, skin[2] * 0.75];
   for (let [a, b, ca, cb] of CUT_BANDS) {
+    if (a === CUT_BANDS[0][0]) ca = cb = skinColor;
+    yield;
     let A = ringLoop(P, pts, a),
       B = ringLoop(P, pts, b),
       base = pos.length / 3;
@@ -13375,7 +13399,7 @@ function capRingsGeo(P, pts, faceDown) {
       ]) {
         // 군데군데 피가 번진 얼룩
         let sp = rng.next() < 0.12 ? 0.55 + rng.next() * 0.3 : 1;
-        (pos.push(p.x, p.y + (faceDown ? -6e-4 : 6e-4), p.z), col.push(c[0] * sp, c[1] * (sp < 1 ? sp * 0.6 : 1), c[2] * (sp < 1 ? sp * 0.6 : 1)));
+        (pos.push(p.x, p.y + 6e-4, p.z), col.push(c[0] * sp, c[1] * (sp < 1 ? sp * 0.6 : 1), c[2] * (sp < 1 ? sp * 0.6 : 1)));
       }
     for (let k = 0; k < CUT_N; k++) {
       let k1 = (k + 1) % CUT_N,
@@ -13383,7 +13407,7 @@ function capRingsGeo(P, pts, faceDown) {
         b0 = a0 + 1,
         a1 = base + k1 * 2,
         b1 = a1 + 1;
-      faceDown ? idx.push(a0, b0, a1, b0, b1, a1) : idx.push(a0, a1, b0, b0, a1, b1);
+      idx.push(a0, a1, b0, b0, a1, b1);
     }
     loops.push(B);
   }
@@ -13396,7 +13420,7 @@ function capRingsGeo(P, pts, faceDown) {
 }
 // 드러난 뇌: 경막 안쪽 둘레에서 솟아오른 둥근 언덕. 가운데 앞뒤로 좌우 반구를 가르는 골이 있다.
 var brainTopMat = null;
-function brainDome(P, loop) {
+function* brainDome(P, loop) {
   let C = P.cut,
     RR = 18,
     pos = [],
@@ -13405,6 +13429,7 @@ function brainDome(P, loop) {
     idx = [],
     H0 = 0.15 + 0.03 * (P.F.H - 1) * 10;
   for (let j = 0; j <= RR; j++) {
+    if (j % 4 === 3) yield;
     let s = 1 - j / RR;
     for (let k = 0; k < CUT_N; k++) {
       let p = loop[k],
@@ -13436,8 +13461,87 @@ function brainDome(P, loop) {
     g.setAttribute("color", new BufferAttribute(new Float32Array(col), 3)),
     g.setIndex(idx),
     g.computeVertexNormals());
-  let m = new Mesh(g, brainSurfaceMaterial());
-  return ((m.castShadow = !0), (m.receiveShadow = !0), m);
+  return g;
+}
+function cutLining(P, loop) {
+  // Keep the same vertex order in both expressions, even if their triangulations differ.
+  const pos = [], colors = [], outline = [];
+  for (const { x, z } of loop) {
+    pos.push(x, P.cut.yc - 9e-4, z);
+    outline.push(new Vector2(x, -z));
+    const n = fbm3(x * 7, z * 7, 2.3, 2);
+    colors.push(0.86 + 0.08 * n, 0.7 + 0.12 * n, 0.62 + 0.1 * n);
+  }
+  const indices = [];
+  for (const [a, b, c] of qi.ShapeUtils.triangulateShape(outline, [])) indices.push(c, b, a);
+  const geo = new BufferGeometry();
+  geo.setAttribute("position", new Float32BufferAttribute(pos, 3));
+  geo.setAttribute("color", new Float32BufferAttribute(colors, 3));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  return geo;
+}
+function makeCutLid(head) {
+  const plane = new qi.Plane(new Vector3(0, 1, 0), 1);
+  let sm = head.skinMat,
+    lm = new MeshStandardMaterial({ map: sm.map, roughness: sm.roughness, metalness: 0 });
+  ((lm.userData = sm.userData),
+    (lm.onBeforeCompile = sm.onBeforeCompile),
+    (lm.customProgramCacheKey = sm.customProgramCacheKey),
+    (lm.clippingPlanes = [plane]),
+    (lm.clipShadows = !0));
+  const lid = new Mesh(head.geo, lm);
+  lid.castShadow = true;
+  lid.frustumCulled = false;
+  return lid;
+}
+function* prepareCutSurfaces(P) {
+  const cut = P.cut, poses = [];
+  for (const weight of [0, 1]) {
+    const points = Array.from({ length: CUT_N }, (_, k) =>
+      new Vector3().fromArray(cut.base, 3 * k).addScaledVector(_ca.fromArray(cut.cry, 3 * k), weight));
+    const rings = yield* capRingsGeo(P, points);
+    yield;
+    const dome = yield* brainDome(P, rings.inner);
+    yield;
+    poses.push([rings.g, dome, cutLining(P, rings.inner)]);
+    yield;
+  }
+  const [geometries, crying] = poses, changes = [];
+  for (let i = 0; i < geometries.length; i++) {
+    const base = geometries[i], target = crying[i];
+    for (const [key, attr] of Object.entries(base.attributes)) {
+      const delta = target.attributes[key].array;
+      let changed = false;
+      for (let j = 0; j < delta.length; j++) {
+        delta[j] -= attr.array[j];
+        if (delta[j] !== 0) changed = true;
+      }
+      if (changed) changes.push({ attr, delta });
+    }
+    target.dispose();
+    yield;
+  }
+  cut.lid = makeCutLid(P.head);
+  cut.surfaces = { geometries, changes };
+  // Later guests have different geometry even though the shaders are shared.
+  if (window.__ready) {
+    const preview = new Scene();
+    for (const geo of geometries) preview.add(new Mesh(geo, uploadMaterial));
+    drawWarmup(preview);
+  }
+}
+function takeCutSurfaces(P) {
+  const { geometries, changes } = P.cut.surfaces;
+  P.cut.surfaces = null;
+  const weight = P.head.mesh.morphTargetInfluences[MORPH_INDEX.cry];
+  if (weight) {
+    for (const { attr, delta } of changes) {
+      for (let k = 0; k < delta.length; k++) attr.array[k] += weight * delta[k];
+      attr.needsUpdate = true;
+    }
+  }
+  return geometries;
 }
 function brainSurfaceMaterial() {
   if (!brainTopMat) {
@@ -13490,56 +13594,31 @@ function lobotomize(P) {
   let C = P.cut,
     head = P.head;
   (endRazor(), C.done.fill(1), C.glow.fill(1));
-  let pts = [];
-  for (let k = 0; k < CUT_N; k++) pts.push(cutPoint(P, k, new Vector3()));
-  let L = (P.lobo = { t: 0, yc: C.yc, headPlane: new qi.Plane(), lidPlane: new qi.Plane() });
+  let L = (P.lobo = { t: 0, yc: C.yc, headPlane: new qi.Plane(), lidPlane: C.lid.material.clippingPlanes[0] });
   // 머리 쪽: 자른 면 위는 안 그린다(그림자도)
   for (let m of [head.skinMat, head.browMat]) ((m.clippingPlanes = [L.headPlane]), (m.clipShadows = !0), (m.needsUpdate = !0));
   // 머리에 남는 단면과 뇌
   let cap = new Group(),
-    rings = capRingsGeo(P, pts, !1),
-    ringMesh = new Mesh(rings.g, cutSurfaceMat()),
-    dome = brainDome(P, rings.inner);
+    [ring, brain, inner] = takeCutSurfaces(P),
+    ringMesh = new Mesh(ring, cutSurfaceMat()),
+    dome = new Mesh(brain, brainSurfaceMaterial());
+  dome.castShadow = dome.receiveShadow = true;
   ((ringMesh.receiveShadow = !0), cap.add(ringMesh), cap.add(dome), head.root.add(cap), (L.cap = cap), (L.dome = dome));
   dome.scale.y = 0.45;
   // 뚜껑: 같은 얼굴 모양을 반대쪽으로 잘라 그리고, 아랫면 단면을 붙이고, 머리카락 전체를 옮겨 싣는다
   head.root.updateWorldMatrix(!0, !1);
   let g = new Group();
   (head.root.matrixWorld.decompose(g.position, g.quaternion, g.scale), scene.add(g));
-  let sm = head.skinMat,
-    lm = new MeshStandardMaterial({ map: sm.map, roughness: sm.roughness, metalness: 0 });
-  ((lm.userData = sm.userData),
-    (lm.onBeforeCompile = sm.onBeforeCompile),
-    (lm.customProgramCacheKey = sm.customProgramCacheKey),
-    (lm.clippingPlanes = [L.lidPlane]),
-    (lm.clipShadows = !0));
-  let lid = new Mesh(head.geo, lm);
-  (lid.updateMorphTargets(),
-    head.mesh.morphTargetInfluences.forEach((v, i) => (lid.morphTargetInfluences[i] = v)),
-    (lid.castShadow = !0),
-    (lid.frustumCulled = !1),
-    g.add(lid));
-  let under = capRingsGeo(P, pts, !0),
-    um = new Mesh(under.g, cutSurfaceMat()),
-    // 뚜껑 안쪽: 머리뼈 안쪽 면(경막 찌꺼기가 붙은 상아색)
-    inner = new qi.ShapeGeometry(new Shape(under.inner.map((p) => new Vector2(p.x, -p.z))), 1);
-  inner.rotateX(-Math.PI / 2);
-  inner.translate(0, C.yc - 9e-4, 0);
-  let ia = inner.getAttribute("position"),
-    icol = new Float32Array(ia.count * 3);
-  for (let k = 0; k < ia.count; k++) {
-    let n = fbm3(ia.getX(k) * 7, ia.getZ(k) * 7, 2.3, 2);
-    ((icol[k * 3] = 0.86 + 0.08 * n), (icol[k * 3 + 1] = 0.7 + 0.12 * n), (icol[k * 3 + 2] = 0.62 + 0.1 * n));
-  }
-  inner.setAttribute("color", new BufferAttribute(icol, 3));
-  // ShapeGeometry는 위를 보니 아래를 보도록 면 방향을 뒤집는다
-  let ix = inner.getIndex().array;
-  for (let k = 0; k < ix.length; k += 3) {
-    let s = ix[k + 1];
-    ((ix[k + 1] = ix[k + 2]), (ix[k + 2] = s));
-  }
-  inner.computeVertexNormals();
-  (g.add(um), g.add(new Mesh(inner, cutSurfaceMat())));
+  const lid = C.lid;
+  C.lid = null;
+  const lm = lid.material;
+  head.mesh.morphTargetInfluences.forEach((v, i) => (lid.morphTargetInfluences[i] = v));
+  g.add(lid);
+  // Both cut faces share the same ring. Mirror it across the cut for the lid's underside.
+  const under = new Mesh(ring, cutSurfaceMat());
+  under.scale.y = -1;
+  under.position.y = 2 * C.yc;
+  g.add(under, new Mesh(inner, cutSurfaceMat()));
   (setTentOn(P, !1), g.add(P.hair.mesh), P.vel && (g.add(P.vel.mesh), P.vel.strands.forEach((v) => (v.plucked = !0)), (P.vel.left = 0)), (L.lidG = g));
   // 이제 머리카락은 하나도 남지 않았다
   let roots = [];
@@ -13559,7 +13638,7 @@ function lobotomize(P) {
     g,
     P,
     mat: lm,
-    parts: [under.g, inner],
+    parts: [inner],
     t: 0,
     p0: g.position.clone(),
     q0: g.quaternion.clone(),
@@ -13573,7 +13652,7 @@ function lobotomize(P) {
   // 생각 쪽지와 물건이 한꺼번에 쏟아져 나온다
   sprayThoughts(P, 14);
   // 피 몇 방울
-  sprayDrops(P, pts, 16);
+  sprayDrops(P, 16);
   // 소리
   (sound.play("razorSlice", panOf(head.root.getWorldPosition(_cd)), 1),
     setTimeout(() => sound.play("lidPop", 0, 1), 60),
@@ -13634,11 +13713,11 @@ function sprayThoughts(P, n) {
 var dropGeo = new SphereGeometry(1, 8, 6),
   dropMat = new MeshPhysicalMaterial({ color: 0x8a0e12, roughness: 0.2, clearcoat: 1 });
 ((dropGeo.userData.shared = !0), (dropMat.userData.shared = !0));
-function sprayDrops(P, pts, n) {
+function sprayDrops(P, n) {
   let up = _cc.copy(GRAV).negate();
   for (let k = 0; k < n; k++) {
-    let p = pts[Math.floor(Math.random() * CUT_N)],
-      w = P.head.root.localToWorld(p.clone()),
+    let p = cutPoint(P, Math.floor(Math.random() * CUT_N), new Vector3()),
+      w = P.head.root.localToWorld(p),
       out = w.clone().sub(P.head.root.getWorldPosition(_cd)).normalize(),
       m = new Mesh(dropGeo, dropMat),
       s = 0.0012 + Math.random() * 0.0016;
@@ -14414,9 +14493,8 @@ function tryGrab(i, t) {
   let e = game.cur;
   if (!(!e || !["hair", "brain"].includes(game.state))) {
     if (game.state === "hair") {
-      let n = pickStrand(i, t);
-      // 갈퀴는 넓은 도구라 가닥을 정확히 짚지 않아도 머리를 짚으면 그 둘레를 긁는다
-      !n && game.tool === "rake" && (n = rakeFallbackPick(i, t));
+      const scalpPick = game.tool === "rake" && rakeScalpPick(i, t);
+      const n = scalpPick || pickStrand(i, t);
       if (n) return grabHair(n, i, t);
     } else if (e.brainPlucked < e.brainTotal && e.vel) {
       let n = pickVellus(i, t);
@@ -14820,12 +14898,13 @@ var A0 = new Vector3(0, -1, 0),
 const _hangPoint = new Vector3(), _hangRoot = new Vector3();
 const _hangTipQ = new Quaternion(), _hangRootQ = new Quaternion(), _hangSwing = new Quaternion(), _hangTarget = new Quaternion();
 function hangStrands(i, t) {
+  const c = i.hangScratch;
   let e = i.lastX !== void 0 ? (i.carry.position.x - i.lastX) / Math.max(t, 0.001) : 0;
   i.sw = damp(i.sw || 0, clamp(-e * 1.5, -0.6, 0.6), 8, t);
   Ur.copy(A0).applyQuaternion(fs.copy(i.carry.quaternion).invert());
   _hangSwing.setFromAxisAngle(_n.set(0, 0, 1), i.sw);
   for (let n of i.parts) {
-    const s = n.hang, c = s.flat;
+    const s = n.hang;
     const a = easeOutCubic(clamp((s.t += t) / 0.5));
     _hangTipQ.identity().slerp(_hangTarget.setFromUnitVectors(s.tipDir, Ur), a * 0.92).premultiply(_hangSwing);
     _hangRootQ.identity().slerp(_hangTarget.setFromUnitVectors(s.rootDir, Ur), a * (n.item ? 0.95 : 0.6)).premultiply(_hangSwing);
@@ -15433,6 +15512,7 @@ function popGrab() {
   ) {
     let s = t.hair.seg,
       r = [];
+    i.hangScratch = new Float32Array((s + 1) * 3);
     let beads = 0;
     // 핀셋 한 가닥: 너무 세게 확 잡아채면 중간에 끊기고, 천천히 당기면 모근째 깔끔하게 빠진다
     let p0 = i.parts[0].st,
@@ -15452,7 +15532,7 @@ function popGrab() {
       const rootDir = new Vector3().fromArray(offsets);
       rootDir.lengthSq() > 1e-12 ? rootDir.normalize() : rootDir.copy(A0);
       u.hang = { base, rootDir, tipDir: new Vector3().fromArray(offsets, 3 * s).normalize(),
-        offsets, flat: new Float32Array(offsets.length), t: 0 };
+        offsets, t: 0 };
       i.clump || u.broken || ((u.bulb = makeRoot(u.rk)), e.add(u.bulb));
       if (u.item) {
         t.itemSet.delete(d.i);
@@ -15621,7 +15701,7 @@ function releaseGrab() {
         i.type === "hair")
       ) {
         if (i.clump)
-          (i.clump.mesh.removeFromParent(), i.clump.geo.dispose(), t.hair.showMany(i.parts.map((e) => e.st.i)));
+          (recycleClump(t, i.clump), t.hair.showMany(i.parts.map((e) => e.st.i)));
         else for (let e of i.parts) (e.mesh.removeFromParent(), e.mesh.geometry.dispose(), t.hair.show(e.st.i));
         i.tapeObj && (disposeObj(i.tapeObj), sound.play("soft", i.pan, 0.4));
       } else unpullVellus(i, t);
@@ -15803,7 +15883,7 @@ function collectHair(grab, person) {
   if (loose.children.length) flingCarry(loose, grab.items);
   else loose.removeFromParent();
   const start = camera.worldToLocal(grab.carry.position.clone());
-  mouthFlights.push({ obj: grab.carry, person, start, t: 0, count, tool: grab.tool });
+  mouthFlights.push({ obj: grab.carry, clump: grab.clump, person, start, t: 0, count, tool: grab.tool });
 }
 function updateMouthFlights(dt) {
   for (let i = mouthFlights.length - 1; i >= 0; i--) {
@@ -15818,6 +15898,7 @@ function updateMouthFlights(dt) {
     camera.localToWorld(to);
     if (k === 1) {
       if (f.person === game.cur) sound.eat(f.count);
+      if (f.clump) recycleClump(f.person, f.clump);
       disposeObj(f.obj);
       mouthFlights.splice(i, 1);
     }
@@ -16585,6 +16666,7 @@ canvas.addEventListener("webglcontextrestored", () => {
     buildEnv(),
     operatorShot && (operatorShot.studio.environment = scene.environment),
     refreshTextures(),
+    window.__ready && game.cur && !game.cur.lobo && prepareToolPrograms(game.cur, false),
     resizeDrawingBuffer(),
     resetFrameClock(),
     scheduleFrame());
@@ -16739,12 +16821,49 @@ function* buildToolEffects() {
   for (const map of textures) { renderer.initTexture(map); yield; }
   yield* buildSlipPrints();
 }
+// Use the display framebuffer so color space, tone mapping and shadow variants match play.
+const uploadMaterial = new MeshBasicMaterial();
+function drawWarmup(preview) {
+  const viewport = renderer.getViewport(new Vector4()), scissor = renderer.getScissor(new Vector4());
+  const scissorTest = renderer.getScissorTest(), shadowDirty = renderer.shadowMap.needsUpdate;
+  const ranges = new Map();
+  try {
+    preview.traverse(obj => {
+      if (!obj.geometry) return;
+      obj.frustumCulled = false;
+      const geo = obj.geometry;
+      if (ranges.has(geo)) return;
+      ranges.set(geo, { ...geo.drawRange });
+      geo.setDrawRange(0, 3);
+    });
+    renderer.setViewport(0, 0, 1, 1);
+    renderer.setScissor(0, 0, 1, 1);
+    renderer.setScissorTest(true);
+    renderer.shadowMap.needsUpdate = true;
+    renderer.render(preview, camera);
+  } finally {
+    for (const [geo, range] of ranges) geo.setDrawRange(range.start, range.count);
+    renderer.shadowMap.needsUpdate = shadowDirty;
+    renderer.setViewport(viewport);
+    renderer.setScissor(scissor);
+    renderer.setScissorTest(scissorTest);
+  }
+}
 // Prepare the variants actually used by a pull (including colored instancing) and the clipped face.
-async function prepareToolPrograms(person) {
-  const samples = new Group();
+async function prepareToolPrograms(person, compileFirst = true) {
+  const samples = new Scene();
+  samples.environment = scene.environment;
+  samples.environmentIntensity = scene.environmentIntensity;
+  const previewLights = makeLights(samples);
+  previewLights.key.shadow.mapSize.set(16, 16);
   for (const { g } of itemModels.values()) samples.add(g.clone());
   samples.add(heldTape.clone(), moneyModel.clone());
-  for (const tool of Object.values(toolModels)) samples.add(tool.g.clone());
+  for (const tool of Object.values(toolModels)) {
+    const model = tool.g.clone();
+    model.visible = true;
+    samples.add(model);
+  }
+  for (const { geo, mat } of slipPrints.values()) samples.add(new Mesh(geo, mat));
   const slip = makeSlip(AGENDAS[0]);
   samples.add(slip.mesh, slip.thread);
   const bulb = new qi.InstancedMesh(bulbGeo, bulbMat, 1);
@@ -16755,17 +16874,51 @@ async function prepareToolPrograms(person) {
     new Mesh(chunkGeos[0], brainMaterial()), new Mesh(chunkGeos[0], brainSurfaceMaterial()),
     new Mesh(chunkGeos[0], cutSurfaceMat()), new Mesh(dropGeo, dropMat),
     new Mesh(person.hair.geo, person.hair.matNT), new Mesh(person.vel.geo, person.vel.matNT));
-  const head = person.head, plane = new qi.Plane();
-  const clipped = [head.skinMat, head.browMat];
+  const guide = person.cutFx || buildCutFx(person);
+  for (const ribbon of [guide.marker, guide.slit]) {
+    const sample = ribbon.clone(false);
+    sample.visible = true;
+    samples.add(sample);
+  }
+  const head = person.head, plane = new qi.Plane(new Vector3(0, 1, 0), 1);
+  const clipped = [head.skinMat, head.browMat].map(mat => ({
+    mat, planes: mat.clippingPlanes, shadows: mat.clipShadows
+  }));
+  if (person.cut.lid) samples.add(person.cut.lid.clone(false));
+  if (person.cut.surfaces) {
+    const [ring, brain, inner] = person.cut.surfaces.geometries;
+    const dome = new Mesh(brain, brainSurfaceMaterial());
+    dome.castShadow = dome.receiveShadow = true;
+    samples.add(new Mesh(ring, cutSurfaceMat()), new Mesh(inner, cutSurfaceMat()), dome);
+  }
+  // The main face has morph targets. Ears and other rigid skin use a separate clipped shader.
+  let addedRigid = false, addedBrow = false;
+  head.root.traverse(obj => {
+    if (!obj.isMesh) return;
+    if (!addedRigid && obj.material === head.skinMat && !obj.morphTargetInfluences?.length) {
+      const sample = obj.clone(false);
+      sample.visible = sample.castShadow = true;
+      samples.add(sample);
+      addedRigid = true;
+    } else if (!addedBrow && obj.material === head.browMat) {
+      samples.add(obj.clone(false));
+      addedBrow = true;
+    }
+  });
   samples.add(head.mesh.clone(false));
-  head.root.traverse(obj => { if (obj.isMesh && obj.material === head.browMat) samples.add(obj.clone(false)); });
-  for (const mat of clipped) { mat.clippingPlanes = [plane]; mat.clipShadows = true; }
+  for (const { mat } of clipped) { mat.clippingPlanes = [plane]; mat.clipShadows = true; mat.needsUpdate = true; }
   try {
-    await renderer.compileAsync(samples, camera, scene);
+    if (compileFirst) await renderer.compileAsync(samples, camera);
+    drawWarmup(samples);
   } catch (error) {
     console.warn("WebGL effect preparation was interrupted", error);
   } finally {
-    for (const mat of clipped) { mat.clippingPlanes = null; mat.clipShadows = false; mat.needsUpdate = true; }
+    previewLights.key.shadow.dispose();
+    for (const { mat, planes, shadows } of clipped) {
+      mat.clippingPlanes = planes;
+      mat.clipShadows = shadows;
+      mat.needsUpdate = true;
+    }
     for (const inst of [bulb, tails, beads]) inst.dispose();
     slip.thread.geometry.dispose();
   }
