@@ -14014,14 +14014,53 @@ function raycastScalp(i, t) {
 // 머리카락 사이에는 처음부터 하얀 솜털이 듬성듬성 나 있다. 머리카락을 다 뽑으면 이 솜털만 남는다.
 // 솜털을 집어 당기면 뿌리 밑으로 분홍빛 신경 줄이 길게 딸려 나오다가, 끝에 매달린 뇌 조각과 함께 뽑힌다.
 // 정수리(가마)에는 유난히 굵은 털이 한 가닥 있어서, 다른 솜털이 다 뽑힐 때까지 남는다.
-// 지금 꺼진(dent) 정도를 반영한 두피 표면 점
-var _sp0 = new Vector3(),
-  _sp1 = new Vector3();
-function scalpPoint(P, dir, out) {
-  faceSurface(dir.x, dir.y, dir.z, P.F, null, _sp0);
-  faceSurface(dir.x, dir.y, dir.z, P.F, "dent", _sp1);
-  let k = P.head.mesh.morphTargetInfluences[MORPH_INDEX.dent] || 0;
-  return out.copy(_sp0).lerp(_sp1, k);
+// Bind each pore to a triangle of the same nonuniform grid used by genHeadGeo.
+function scalpGridFraction(angle, count, gridAngle) {
+  let lo = 0, hi = count;
+  while (hi - lo > 1) {
+    const mid = (lo + hi) >> 1;
+    if (gridAngle(mid) <= angle) lo = mid;
+    else hi = mid;
+  }
+  return [lo, clamp((angle - gridAngle(lo)) / (gridAngle(hi) - gridAngle(lo)))];
+}
+const poreVertex = new Vector3();
+function bindScalpPore(head, dir) {
+  let azimuth = Math.atan2(dir.z, -dir.x);
+  if (azimuth < qE(0)) azimuth += 2 * Math.PI;
+  const [col, u] = scalpGridFraction(azimuth, ia, qE);
+  const [row, v] = scalpGridFraction(Math.acos(clamp(dir.y, -1, 1)), Sc, YE);
+  const a = row * (ia + 1) + col, b = a + 1, c = a + ia + 1, d = c + 1;
+  let indices, weights;
+  if (row === 0) {
+    indices = [b, c, d]; weights = [1 - v, v * (1 - u), v * u];
+  } else if (row === Sc - 1) {
+    indices = [a, c, b]; weights = [(1 - v) * (1 - u), v, (1 - v) * u];
+  } else if (u + v <= 1) {
+    indices = [a, c, b]; weights = [1 - u - v, v, u];
+  } else {
+    indices = [b, c, d]; weights = [1 - v, 1 - u, u + v - 1];
+  }
+  const rest = new Vector3();
+  for (let k = 0; k < 3; k++)
+    rest.addScaledVector(poreVertex.fromBufferAttribute(head.geo.attributes.position, indices[k]), weights[k]);
+  return { indices, weights, rest };
+}
+// Sample the morphed triangle. The skin shader applies the pull to each vertex in rest coordinates.
+function scalpPorePosition(head, pore, out, pulling = false) {
+  const amplitude = pulling ? TENT.uTentA.value * head.skinMat.userData.u.uTentOn.value : 0;
+  const radiusSq = TENT.uTentR.value ** 2;
+  out.set(0, 0, 0);
+  let lift = 0;
+  for (let k = 0; k < 3; k++) {
+    const index = pore.indices[k], weight = pore.weights[k];
+    out.addScaledVector(head.mesh.getVertexPosition(index, poreVertex), weight);
+    if (amplitude) {
+      poreVertex.fromBufferAttribute(head.geo.attributes.position, index);
+      lift += weight * Math.exp(-poreVertex.distanceToSquared(TENT.uTentC.value) / radiusSq);
+    }
+  }
+  return out.addScaledVector(TENT.uTentD.value, amplitude * lift);
 }
 var VEL_SEG = 6,
   VEL_TUBE = 12,
@@ -14053,7 +14092,8 @@ function buildVellus(P, N) {
     hc = HAIR_COLORS[P.look.hairColor] || HAIR_COLORS.dark,
     strands = picks.map((d, idx) => {
       let thick = idx === 0,
-        root = scalpPoint(P, d, new Vector3()),
+        pore = bindScalpPore(P.head, d),
+        root = scalpPorePosition(P.head, pore, new Vector3()),
         L = thick ? 0.16 : R.range(0.065, 0.1),
         a = R.range(0, Math.PI * 2);
       (_vt1.crossVectors(d, Math.abs(d.y) > 0.92 ? _vu.set(1, 0, 0) : _vu.set(0, 1, 0)).normalize(),
@@ -14081,6 +14121,7 @@ function buildVellus(P, N) {
         ((Q[k] = Pa[k] - root.x), (Q[k + 1] = Pa[k + 1] - root.y), (Q[k + 2] = Pa[k + 2] - root.z));
       return {
         dir: d,
+        pore,
         root,
         P: Pa,
         Q,
@@ -14109,9 +14150,9 @@ function buildVellus(P, N) {
         ((col[o] = lerp(s.c0[0], s.c1[0], f)),
           (col[o + 1] = lerp(s.c0[1], s.c1[1], f)),
           (col[o + 2] = lerp(s.c0[2], s.c1[2], f)),
-          (rt[o] = s.root.x),
-          (rt[o + 1] = s.root.y),
-          (rt[o + 2] = s.root.z));
+          (rt[o] = s.pore.rest.x),
+          (rt[o + 1] = s.pore.rest.y),
+          (rt[o + 2] = s.pore.rest.z));
       }
     }
   });
@@ -14167,18 +14208,14 @@ function updateVellus(P) {
     dk = P.head.mesh.morphTargetInfluences[MORPH_INDEX.dent] || 0;
   if (Math.abs(dk - V.dk) < 0.002) return;
   V.dk = dk;
-  let g = game.grab && game.grab.type === "brain" && !game.grab.popped ? game.grab : null,
-    ra = V.geo.attributes.aRoot;
+  let g = game.grab && game.grab.type === "brain" && !game.grab.popped ? game.grab : null;
   for (let s of V.strands) {
     if (s.plucked) continue;
-    scalpPoint(P, s.dir, s.root);
+    scalpPorePosition(P.head, s.pore, s.root);
     for (let k = 0; k < s.P.length; k += 3)
       ((s.P[k] = s.root.x + s.Q[k]), (s.P[k + 1] = s.root.y + s.Q[k + 1]), (s.P[k + 2] = s.root.z + s.Q[k + 2]));
-    let o = s.i * V.vps * 3;
-    for (let v = 0; v < V.vps; v++) ((ra.array[o + v * 3] = s.root.x), (ra.array[o + v * 3 + 1] = s.root.y), (ra.array[o + v * 3 + 2] = s.root.z));
     g && g.parts.some((q) => q.s === s) ? velHide(V, s.i) : velShow(V, s.i);
   }
-  ra.needsUpdate = !0;
 }
 function enterVellus(P) {
   ((P.head.skinMat.userData.u.uBumpOn.value = 0), refreshShop());
@@ -14340,7 +14377,7 @@ function grabVellus(v0, sx, sy) {
   };
   // 살갗은 집힌 털들의 뿌리 가운데를 중심으로 들린다
   let c = new Vector3();
-  for (let q of parts) c.add(q.s.root);
+  for (let q of parts) c.add(q.s.pore.rest);
   (c.multiplyScalar(1 / parts.length),
     TENT.uTentC.value.copy(c),
     (TENT.uTentR.value = T.tentR * (thickPull ? 1.4 : 1)),
@@ -14368,16 +14405,12 @@ var _vg = new Vector3(),
   _vperp = new Vector3();
 // 당기는 동안: 털은 집힌 대로 따라오고, 모공과 털뿌리 사이로 신경 줄이 늘어난다
 function pullVellus(g, P) {
-  let D = TENT.uTentD.value,
-    A = TENT.uTentA.value,
-    C = TENT.uTentC.value,
-    R2 = TENT.uTentR.value * TENT.uTentR.value,
-    seg = P.vel.seg;
+  let seg = P.vel.seg;
   P.head.root.worldToLocal(_vg.copy(g.gripW));
   for (let q of g.parts) {
     let s = q.s,
       gp = _vp.copy(_vg).add(q.off),
-      pore = q.poreT.copy(s.root).addScaledVector(D, A * Math.exp(-s.root.distanceToSquared(C) / R2)),
+      pore = scalpPorePosition(P.head, s.pore, q.poreT, true),
       dir = q.dir.copy(gp).sub(pore),
       dist = dir.length();
     dist > 1e-6 ? dir.multiplyScalar(1 / dist) : dir.copy(s.dir);
@@ -14823,8 +14856,6 @@ function trackPull(g, r, o) {
     g.spd = Math.max(g.spdE, (g.spd || 0) * Math.exp(-dt * 6));
   }
   ((g.lastT = now), (g.lastR = r));
-  // 당기기 시작한 순간부터 뽑힐 때까지 걸린 시간으로 '확 잡아챔/천천히'를 가른다
-  o > 0.05 ? g.t0 || (g.t0 = now) : o < 0.02 && (g.t0 = 0);
   // 휴대폰: 팽팽해질수록 짧은 진동이 촘촘해진다
   if (canVibe()) {
     g.vibT = (g.vibT || 0) - dt;
@@ -15466,7 +15497,7 @@ var DEEP_RATE = 0.09,
   JERK_DUR = 0.06,
   CLEAN_DUR = 0.45;
 function pullDur(g) {
-  return g.t0 ? (performance.now() - g.t0) / 1e3 : 1;
+  return g.t0 == null ? 1 : (g.pullSampleTime - g.t0) / 1e3;
 }
 var bulbGeo = new SphereGeometry(1, 10, 8),
   bulbMat = new MeshStandardMaterial({
@@ -15654,7 +15685,7 @@ function popGrab() {
     (scene.add(a.mesh),
       (game.goo = {
         tube: a,
-        pHead: i.parts[0].poreT.clone(),
+        pore: i.parts[0].s.pore,
         carry: e,
         t: 0,
         P: t,
@@ -15759,7 +15790,7 @@ function updateFlyers(i) {
   if (game.goo) {
     let t = game.goo;
     t.t += i;
-    let e = t.P.head.root.localToWorld(t.pHead.clone()),
+    let e = t.P.head.root.localToWorld(scalpPorePosition(t.P.head, t.pore, Vd, true)),
       n = t.carry.getWorldPosition(new Vector3()),
       s = e.distanceTo(n);
     for (let o = 0; o < 10; o++) {
@@ -16520,6 +16551,15 @@ canvas.addEventListener("pointerdown", (i) => {
     tryGrab(t, e);
   }
 });
+function sampleGrabPointer(grab, x, y, time) {
+  grab.sx = x;
+  grab.sy = y;
+  grab.pullSampleTime = time;
+  const tension = Math.hypot(x - grab.sx0, y - grab.sy0) / grab.th;
+  if (tension > 0.05) grab.t0 ??= time;
+  else if (tension < 0.02) grab.t0 = null;
+  return tension;
+}
 canvas.addEventListener("pointermove", (i) => {
   ((pointer.type = i.pointerType), (pointer.inside = !0));
   let [t, e] = evPos(i);
@@ -16532,7 +16572,7 @@ canvas.addEventListener("pointermove", (i) => {
     return;
   }
   if (((pointer.x = t), (pointer.y = e), i.pointerId === pointer.id)) {
-    if (game.grab) ((game.grab.sx = t), (game.grab.sy = e));
+    if (game.grab) sampleGrabPointer(game.grab, t, e, i.timeStamp);
     else if (game.razor) moveRazor(t, e);
     else if (game.rot && game.cur) {
       // 빈 곳을 끌면 좌우로 돌리고, 위아래로 끌면 위에서 내려다본다
@@ -16544,10 +16584,18 @@ canvas.addEventListener("pointermove", (i) => {
 });
 var onPointerUp = (i) => {
   // 두 손가락 돌리기가 끝나면 남은 손가락으로는 아무것도 집지 않는다
-  (touches.delete(i.pointerId),
-    game.rot2 && touches.size < 2 && ((game.rot2 = null), (game.rot = null)),
-    i.pointerId === pointer.id &&
-      ((pointer.down = !1), (pointer.id = null), (game.rot = null), endRazor(), releaseGrab()));
+  touches.delete(i.pointerId);
+  if (game.rot2 && touches.size < 2) { game.rot2 = null; game.rot = null; }
+  if (i.pointerId !== pointer.id) return;
+  if (i.type === "pointerup" && game.grab && !game.grab.popped) {
+    const [x, y] = evPos(i);
+    if (sampleGrabPointer(game.grab, x, y, i.timeStamp) >= 1) updateGrab(0);
+  }
+  pointer.down = false;
+  pointer.id = null;
+  game.rot = null;
+  endRazor();
+  releaseGrab();
 };
 canvas.addEventListener("pointerup", onPointerUp);
 canvas.addEventListener("pointercancel", onPointerUp);
@@ -16763,14 +16811,17 @@ function frame(now) {
   scheduleFrame();
 }
 function step(i) {
+  const pullAfterPose = game.grab?.type === "brain" && !game.grab.popped;
   (ensureQueue(),
     updateState(i),
-    updateGrab(i),
+    pullAfterPose || updateGrab(i),
     updateHover(),
     updateCamera(i),
     updateShadowCam(),
     updatePeople(i),
     updateVellus(game.cur),
+    pullAfterPose && updateGrab(i),
+    updateTentRelease(i),
     updateFlyers(i),
     updateMouthFlights(i),
     sound.mouth.tick(i),
@@ -16779,7 +16830,6 @@ function step(i) {
     updateTwinkles(i),
     updateSprays(i),
     updateLid(i),
-    updateTentRelease(i),
     updateToolModel(i),
     updateHints(i),
     updateToolbar());
