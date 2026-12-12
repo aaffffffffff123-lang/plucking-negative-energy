@@ -1,6 +1,7 @@
 // Korean source → English, Japanese, Simplified Chinese, Traditional Chinese.
 const PluckLanguage = (() => {
   const messages = {
+    "오만원": ["50,000 won", "五万ウォン", "五万韩元", "五萬韓元"],
     "부정적인 생각 뽑기": ["Plucking Out Negative Thoughts", "ネガティブな思考を引っこ抜く", "拔掉负面念头", "拔掉負面念頭"],
     "부정적인 생각을 한 가닥씩 뽑아 주는 ASMR 게임": ["An ASMR game about plucking out negative thoughts, one strand at a time.", "ネガティブな思考を一本ずつ引き抜くASMRゲーム。", "一根一根拔掉负面念头的 ASMR 游戏。", "一根一根拔掉負面念頭的 ASMR 遊戲。"],
     "부정적인 생각 뽑기 · Plucking Out Negative Thoughts — 마이크 앞에서 렌즈를 향해 핀셋을 내민 진행자": ["Plucking Out Negative Thoughts — the host reaches toward the lens with tweezers beside a microphone.", "ネガティブな思考を引っこ抜く ― マイクの前でレンズにピンセットを向ける配信者。", "拔掉负面念头——主播在麦克风前，朝镜头伸出镊子。", "拔掉負面念頭——主播在麥克風前，朝鏡頭伸出鑷子。"],
