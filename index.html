@@ -11030,6 +11030,7 @@ var Sound = class {
   constructor() {
     ((this.ctx = null), (this.muted = !1), (this.started = !1), (this.cont = {}));
     this.mouth = new MouthNoise(this);
+    this.bursts = new Map();
   }
   start() {
     if (this.started || this.muted) return;
@@ -11051,6 +11052,8 @@ var Sound = class {
     ((a.type = "lowpass"), (a.frequency.value = 380));
     let l = e.createGain();
     ((l.gain.value = 0.006), o.connect(a).connect(l).connect(this.master), o.start(), (this.started = !0));
+    // 한 번만 준비한다. 음향을 지원하지 않거나 준비 중이면 원래 합성 경로를 쓴다.
+    this._prepareBursts().catch(() => {});
   }
   setMuted(t) {
     if (this.muted === t) return;
@@ -11081,7 +11084,7 @@ var Sound = class {
     return r;
   }
   _noise(t, e, n, s, r, o, a, l = 0.002, c) {
-    let h = this.ctx,
+    let h = t.context,
       u = h.createBufferSource();
     u.buffer = this.noise;
     let d = h.createBiquadFilter();
@@ -11098,7 +11101,7 @@ var Sound = class {
       u.stop(e + n + 0.02));
   }
   _tone(t, e, n, s, r, o, a, l = 0.002) {
-    let c = this.ctx,
+    let c = t.context,
       h = c.createOscillator();
     ((h.type = s),
       h.frequency.setValueAtTime(r, e),
@@ -11336,18 +11339,7 @@ var Sound = class {
         (this._noise(o, r, 0.3, "bandpass", 650 * a(), 0.8, 0.13, 0.012, 2900),
           this._noise(o, r + 0.02, 0.24, "highpass", 2200, 0.7, 0.035, 0.012),
           this._tone(o, r + 0.02, 0.14, "sine", 125 * a(), 52, 0.07));
-        for (let l = 0; l < 46; l++) {
-          let c = r + Math.pow(Math.random(), 0.7) * 0.32;
-          this._noise(
-            o,
-            c,
-            0.005,
-            "bandpass",
-            1400 + Math.random() * 4200,
-            2.4,
-            0.018 + Math.random() * 0.04,
-          );
-        }
+        this._burst(t, o, r);
         break;
       }
       case "soft":
@@ -11411,12 +11403,7 @@ var Sound = class {
         (this._noise(o, r, 0.46, "bandpass", 520 * a(), 0.75, 0.15, 0.012, 2600),
           this._noise(o, r + 0.02, 0.36, "highpass", 2000, 0.7, 0.04, 0.012),
           this._tone(o, r + 0.02, 0.2, "sine", 98 * a(), 42, 0.085));
-        for (let l = 0; l < 80; l++) {
-          let c = r + Math.pow(Math.random(), 0.65) * 0.44;
-          this._noise(o, c, 0.005, "bandpass", 1200 + Math.random() * 4600, 2.4, 0.014 + Math.random() * 0.036);
-        }
-        for (let l = 0; l < 7; l++)
-          this._noise(o, r + 0.32 + l * 0.028 + Math.random() * 0.01, 0.012, "bandpass", 1500 + Math.random() * 900, 3.2, 0.018);
+        this._burst(t, o, r);
         break;
       }
       case "razorSlice":
@@ -11453,13 +11440,74 @@ var Sound = class {
     if (!this.ok || t <= 0) return;
     let r = this.ctx,
       o = r.currentTime + 0.005 + s,
-      a = this._out(e, n),
-      l = Math.min(0.16, 0.014 * t);
-    for (let c = 0; c < t; c++) {
-      let h = o + (c === 0 ? 0 : Math.random() * l),
-        u = c === 0 ? 1 : 0.45 + Math.random() * 0.4;
-      (this._noise(a, h, 0.018, "bandpass", 2600 * (0.85 + Math.random() * 0.35) * (this.pitch || 1), 1.1, 0.1 * u),
-        c < 3 && this._tone(a, h, 0.03, "sine", 200 * (0.9 + Math.random() * 0.2) * (this.pitch || 1), 90, 0.035 * u));
+      a = this._out(e, n);
+    this._burst(t, a, o, this.pitch || 1);
+  }
+  // 짧은 소리만 한 덩어리로 합친다. 긴 찢김과 저음은 매번 현재 음높이로 연주한다.
+  _burst(kind, out, when, pitch = 1) {
+    const bank = this.bursts.get(kind);
+    if (bank && bank.length) {
+      const src = this.ctx.createBufferSource();
+      src.buffer = bank.shift();
+      bank.push(src.buffer);
+      src.playbackRate.value = pitch;
+      src.connect(out);
+      src.start(when);
+      return;
+    }
+    for (const _ of this._layers(kind, out, when, pitch)) { /* 바로 합성 */ }
+  }
+  async _prepareBursts() {
+    const Offline = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+    if (!Offline) return;
+    const idle = () => new Promise(resolve => {
+      if (window.requestIdleCallback) window.requestIdleCallback(resolve, { timeout: 120 });
+      else setTimeout(resolve, 16);
+    });
+    const rate = this.ctx.sampleRate;
+    // 도구별로 세 가지를 돌려 쓴다. 매번 짧게 나눠 준비해 첫 조작을 막지 않는다.
+    for (let variant = 0; variant < 3; variant++) {
+      for (const [kind, seconds] of [["rakeRip", .56], ["tear", .36], [18, .23], [12, .23]]) {
+        await idle();
+        const offline = new Offline(1, Math.ceil(rate * seconds), rate);
+        let start = performance.now(), count = 0;
+        for (const _ of this._layers(kind, offline.destination, 0, 1)) {
+          if (++count >= 6 || performance.now() - start >= 1.5) {
+            await idle();
+            start = performance.now();
+            count = 0;
+          }
+        }
+        const buf = await offline.startRendering();
+        if (!buf) return;
+        if (!this.bursts.has(kind)) this.bursts.set(kind, []);
+        this.bursts.get(kind).push(buf);
+      }
+    }
+  }
+  *_layers(kind, out, when, pitch) {
+    if (kind === "rakeRip") {
+      for (let i = 0; i < 80; i++) {
+        const at = when + Math.pow(Math.random(), 0.65) * 0.44;
+        yield this._noise(out, at, 0.005, "bandpass", 1200 + Math.random() * 4600, 2.4, 0.014 + Math.random() * 0.036);
+      }
+      for (let i = 0; i < 7; i++)
+        yield this._noise(out, when + 0.32 + i * 0.028 + Math.random() * 0.01, 0.012, "bandpass", 1500 + Math.random() * 900, 3.2, 0.018);
+      return;
+    }
+    if (kind === "tear") {
+      for (let i = 0; i < 46; i++) {
+        const at = when + Math.pow(Math.random(), 0.7) * 0.32;
+        yield this._noise(out, at, 0.005, "bandpass", 1400 + Math.random() * 4200, 2.4, 0.018 + Math.random() * 0.04);
+      }
+      return;
+    }
+    const spread = Math.min(0.16, 0.014 * kind);
+    for (let i = 0; i < kind; i++) {
+      const at = when + (i === 0 ? 0 : Math.random() * spread);
+      const gain = i === 0 ? 1 : 0.45 + Math.random() * 0.4;
+      yield this._noise(out, at, 0.018, "bandpass", 2600 * (0.85 + Math.random() * 0.35) * pitch, 1.1, 0.1 * gain);
+      if (i < 3) yield this._tone(out, at, 0.03, "sine", 200 * (0.9 + Math.random() * 0.2) * pitch, 90, 0.035 * gain);
     }
   }
   tension(t, e, n) {
