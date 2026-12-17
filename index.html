@@ -12035,8 +12035,8 @@ function buyTool(k) {
   (b.classList.remove("justbought"), void b.offsetWidth, b.classList.add("justbought"), closeShop());
   game.hintText === SHOP_HINT && hideHint();
 }
-function pay() {
-  ((game.money += PAY), refreshShop(), saveGame());
+function showPayment() {
+  refreshShop();
   for (let [el, c] of [
     [ui.money, "bump"],
     [ui.plus, "go"],
@@ -16511,17 +16511,21 @@ function startLeave(i, gift) {
   sound.finishMouth();
   // 돈뭉치는 오른손에 쥔 채 걸어 나간다
   i.bundle && i.bundleMode === "palms" && (i.body.j.handR.attach(i.bundle), (i.bundleMode = "hand"));
-  (gift || setTimeout(pay, 450),
-    (game.cur = null),
-    game.done++,
-    game.leaving.push(i),
-    setShadows(i, !0),
-    setTentOn(i, !1),
-    setState("leave"),
-    gift && (game.giftWalker = i),
-    walkTo(i, -3.4, 0.05, gift ? i.look.gait : NORMAL_GAIT, gift ? "stepSlipper" : "stepShoe", 0.85, () => {
-      (game.leaving.splice(game.leaving.indexOf(i), 1), scene.remove(i.root), i.dispose());
-    }));
+  game.cur = null;
+  game.done++;
+  if (!gift) game.money += PAY;
+  saveGame();
+  if (!gift) setTimeout(showPayment, 450);
+  game.leaving.push(i);
+  setShadows(i, true);
+  setTentOn(i, false);
+  setState("leave");
+  if (gift) game.giftWalker = i;
+  walkTo(i, -3.4, 0.05, gift ? i.look.gait : NORMAL_GAIT, gift ? "stepSlipper" : "stepShoe", 0.85, () => {
+    game.leaving.splice(game.leaving.indexOf(i), 1);
+    scene.remove(i.root);
+    i.dispose();
+  });
 }
 function updateHints(i) {
   game.hintUntil && game.time > game.hintUntil && hideHint();
