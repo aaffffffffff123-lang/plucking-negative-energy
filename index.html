@@ -231,6 +231,20 @@ html:not(:lang(ko)) #hint{box-sizing:border-box;max-width:calc(100vw - 24px);wid
 #resetBox button{flex:1;border:none;border-radius:16px;padding:13px 0;font-family:inherit;font-size:17px;cursor:pointer;background:#f1e7e9;color:#6b5860}
 #resetBox button.del{background:linear-gradient(135deg,#ff8f8f,#f3766f);color:#fff;box-shadow:0 5px 14px rgba(232,100,100,.3)}
 #resetBox button:active{transform:scale(.96)}
+@supports not (inset: 0) {
+  canvas, #ring i, #title, #title picture, #title img, #languageSelect, #resetBox {
+    top: 0; right: 0; bottom: 0; left: 0;
+  }
+  #ring::after {
+    top: 11px; right: 11px; bottom: 11px; left: 11px;
+  }
+  #tools button.locked.afford::after {
+    top: -3px; right: -3px; bottom: -3px; left: -3px;
+  }
+  #title .title-footer {
+    top: auto; right: 0; bottom: 0; left: 0;
+  }
+}
 </style>
 </head>
 <body>
