@@ -6,20 +6,28 @@ const { join } = require('node:path');
 const vm = require('node:vm');
 
 const html = readFileSync(join(__dirname, '..', 'index.html'), 'utf8');
+// Exercise the exact bundle referenced by the HTML, including its integrity checks.
+const match = html.match(/"core":(\{"url":"first-load\/core-[a-f0-9]+\.js","sha":"[^"]+","size":\d+\})/);
+assert.ok(match, 'Missing game entry in index.html');
+const entry = JSON.parse(match[1]);
+const bytes = readFileSync(join(__dirname, '..', entry.url));
+assert.equal(bytes.length, entry.size);
+assert.equal(require('node:crypto').createHash('sha256').update(bytes).digest('base64'), entry.sha);
+const gameSource = bytes.toString('utf8');
 function section(start, end) {
-  const from = html.indexOf(start);
-  const to = html.indexOf(end, from);
+  const from = gameSource.indexOf(start);
+  const to = gameSource.indexOf(end, from);
   assert.ok(from >= 0 && to > from, 'Game source section: ' + start);
-  return html.slice(from, to);
+  return gameSource.slice(from, to);
 }
 
 // Exercise the shipped frame limiter, resize handler, lifecycle handlers and controller together.
 const gameLoop = new vm.Script([
   section('function renderStation()', 'function pivotAroundHead'),
-  section('const resolutionStep', 'renderer.toneMapping ='),
-  section('window.addEventListener("resize", () => {\n', 'var pageHidden = document.hidden'),
+  section('const resolutionStep', 'renderer.toneMapping='),
+  section('window.addEventListener("resize",()=>{', 'var pageHidden=document.hidden'),
   section('function pausePage()', 'document.addEventListener("visibilitychange"'),
-  section('var frameId = 0, lastFrameT', 'function step(i)'),
+  section('var frameId=0,lastFrameT', 'function step(i)'),
 ].join('\n'));
 
 function simulate({ touch = true, debug = false, lite = false, width = 400, height = 800 } = {}) {
